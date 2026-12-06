@@ -1,0 +1,21 @@
+# Copy to ~/.config/heads-down/config.toml (outside the repository) and edit.
+# Secrets never go in this file: store them in the keychain under the service "heads-down":
+#   keyring set heads-down mqtt-password
+#   keyring set heads-down tasknotes-token
+
+[mqtt]
+host = "broker.example.invalid"
+port = 8883                             # optional, default 8883 (TLS)
+username = "bridge"
+ca_file = "~/.config/heads-down/ca.pem" # the CA that signed the broker's certificate
+# client_id = "heads-down-bridge" # optional; the persistent session is kept under this id
+# keepalive_s = 15                # optional
+
+[tasknotes]
+url = "http://127.0.0.1:8080" # TaskNotes HTTP API, on the vault's host
+
+[vault]
+path = "~/Documents/vault"
+
+[bridge]
+# heartbeat_s = 10                # optional

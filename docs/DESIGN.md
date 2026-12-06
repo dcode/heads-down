@@ -102,7 +102,37 @@ paused timer, and `after-meeting` has a `dismiss` Command; the reasons are in CO
 ### Dependencies
 
 Bridge runtime dependencies stay minimal and pure Python, with `ruamel.yaml` as the one accepted
-exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). ESPHome runs through `uvx` for
+exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). Added so far:
+
+- **`aiomqtt`** (with `paho-mqtt` under it) is the MQTT client. Both are pure Python, and aiomqtt
+  gives an async API that fits the Bridge's event loop. TLS uses an explicit CA file through
+  `ssl.create_default_context(cafile=...)`, so the broker's certificate and host name are verified
+  against that CA only. The session is persistent (`clean_session=False`, stable client id) and
+  the `offline` last will is set at construction. Only `bridge.py`'s small `MqttClient` protocol
+  touches it, through `mqtt.py`, so tests use the harness broker instead.
+- **`keyring`** reads the MQTT password and the TaskNotes token from the OS keychain (service
+  `heads-down`, entries `mqtt-password` and `tasknotes-token`). Its dependencies are pure Python
+  (`jaraco.*`, `more-itertools`) and it uses the macOS Keychain through its own bindings, not a
+  compiled extension in this project. Config code only sees a `SecretsProvider` protocol.
+
+### Configuration
+
+The Bridge reads a TOML file (stdlib `tomllib`) from `--config`, defaulting to
+`$XDG_CONFIG_HOME/heads-down/config.toml` or `~/.config/heads-down/config.toml`. It lives outside
+the repository; `config.toml` is git-ignored and `config.example.toml` holds placeholders. Secrets
+are never in the file. A missing setting or keychain entry stops the Bridge with a message that
+names it (never its value) and exit code 2. Sections: `[mqtt]` (host, username, `ca_file`,
+optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), optional `[bridge]`
+(`heartbeat_s`).
+
+### Bridge skeleton
+
+`Bridge` takes a config, a client factory and a clock. It connects, publishes `online` (retained)
+on `focus/desk/bridge` with the `offline` will registered, subscribes to Command and Finished at
+QoS 1, publishes an `idle` State, then every `heartbeat_s` publishes a heartbeat and a fresh `idle`
+State so `sent_at` shows the Bridge is alive. A clean stop publishes `offline` itself, because a
+clean disconnect discards the will. Later tickets replace the fixed `idle` State with the Mode
+engine's output. ESPHome runs through `uvx` for
 the simulator and is never a project dependency.
 
 ## Testing Decisions

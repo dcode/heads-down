@@ -14,8 +14,3 @@ def test_errors_share_one_base() -> None:
     message = "bad setting"
     with pytest.raises(HeadsDownError, match=message):
         raise ConfigError(message)
-
-
-def test_main_placeholder(capsys: pytest.CaptureFixture[str]) -> None:
-    heads_down.main()
-    assert "heads-down" in capsys.readouterr().out
