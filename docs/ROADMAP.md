@@ -7,13 +7,15 @@ Last updated: 2026-12-06.
 
 ## Where things stand
 
-- **Version:** 0.3.0, tagged `v0.3.0` (Focus, idle agenda and Tasks, run at login). The minor
-  version is bumped when an independent, working feature is completed.
-- **State:** the display UI runs in a desktop simulator with sample data; the Bridge is a
-  placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
-  [DESIGN.md](DESIGN.md), the glossary and three ADRs.
+- **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
+  reconciliation). The minor version is bumped when an independent, working feature is completed.
+- **State:** the Bridge and the contract are implemented and tested against fakes. The display
+  runs in the desktop simulator against a fake Bridge. Nothing has run against a real TaskNotes,
+  broker or board yet: see "Confirm against the real thing". The design is in
+  [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
+  and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** #4 (Bridge skeleton) and #13 (display speaks the contract), both unblocked by #3.
+- **Next action:** run the Bridge against a real TaskNotes and broker, then #15 (board config).
 
 ## Done
 
@@ -62,13 +64,11 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 ## Next up
 
-Tracked as sub-issues of #1, with native blocked-by edges. Start with #4; #5, #6, #7 and #12 can run
-in parallel once #4 is done.
+Tracked as sub-issues of #1. Both remaining tickets need the real board, so they are for a human.
 
-1. #4 Bridge skeleton, then #5 idle Tasks, #6 idle agenda, #7 Focus, #12 run at login
-2. #8 Break, #9 Meeting break-in, #10 after-meeting, #11 reconcile finished Pomodoros
-3. #13 display speaks the contract, then #14 Link indicator and disconnected fallback
-4. #15 device config for the real board, then #16 I2S DAC and Music Assistant player
+1. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
+2. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
+   Link and Command hooks), then #16 I2S DAC and Music Assistant player.
 
 ## Later
 
