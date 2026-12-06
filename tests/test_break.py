@@ -176,7 +176,7 @@ async def test_a_break_without_another_task_has_no_next_task(
     task.cancel()
 
 
-async def test_a_break_session_reported_by_taskNotes_sets_the_countdown(  # noqa: N802
+async def test_a_break_session_reported_by_tasknotes_sets_the_countdown(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task, sender = await focusing(bridge, tasknotes, display)
@@ -242,7 +242,7 @@ async def test_skip_break_is_honored_when_the_option_is_on(
     task.cancel()
 
 
-async def test_skip_break_still_ends_the_break_when_taskNotes_cannot_stop_it(  # noqa: N802
+async def test_skip_break_still_ends_the_break_when_tasknotes_cannot_stop_it(
     skippable: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task, sender = await focusing(skippable, tasknotes, display)
@@ -298,7 +298,7 @@ async def test_a_pomodoro_started_during_a_break_replaces_it(
     task.cancel()
 
 
-async def test_polling_a_taskNotes_break_does_not_make_the_countdown_jump(  # noqa: N802
+async def test_polling_a_tasknotes_break_does_not_make_the_countdown_jump(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task, sender = await focusing(bridge, tasknotes, display)

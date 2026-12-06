@@ -45,7 +45,7 @@ _Avoid_: Interrupt, alert, popup
 **Pomodoro**:
 A timed work interval on one Task, as the user sees it. It runs, pauses and ends. A Pomodoro is
 paused, not stopped, when a Meeting begins.
-_Avoid_: Timer, focus session
+_Avoid_: Focus session (for the countdown itself, see Timer)
 
 **Session**:
 The TaskNotes record of one Pomodoro (`pomodoro.started`, `pomodoro.completed`,
@@ -55,6 +55,12 @@ _Avoid_: Pomodoro (when you mean the record)
 **Break**:
 The timed rest between Pomodoros. Shown in the `break` Mode.
 _Avoid_: Rest, pause (a Pomodoro pauses; a Break does not)
+
+**Timer**:
+The countdown of a Pomodoro or a Break, as carried in State (`kind`, `status`, `duration_s`, and
+`ends_at` or `remaining_s`). A Pomodoro and a Break each have one; a Mode with no countdown has
+none.
+_Avoid_: Clock (the `disconnected` Page shows the time of day, not a Timer), stopwatch
 
 **Task**:
 A TaskNotes note that can be started as a Pomodoro and appears on the tasks Page.

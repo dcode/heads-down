@@ -21,6 +21,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from heads_down.errors import HeadsDownError
+
 ESPHOME_VERSION = "2026.11.2"
 """ESPHome release the simulator is tested with. Override with ``--esphome``."""
 
@@ -37,7 +39,7 @@ type Runner = Callable[[Sequence[str], Path], int]
 type Which = Callable[[str], str | None]
 
 
-class SimError(Exception):
+class SimError(HeadsDownError):
     """A problem the user can fix, reported without a traceback."""
 
 

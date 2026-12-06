@@ -75,7 +75,7 @@ class HttpTaskNotesApi:
         return decoded
 
 
-def _condition(ids: itertools.count[int], prop: str, value: str | bool) -> dict[str, Any]:  # noqa: FBT001
+def _condition(ids: itertools.count[int], prop: str, value: str | bool) -> dict[str, Any]:  # noqa: FBT001 - JSON value
     return {
         "type": "condition",
         "id": f"c{next(ids)}",
@@ -94,8 +94,8 @@ def today_query(today: date) -> dict[str, Any]:
         "id": "root",
         "conjunction": "and",
         "children": [
-            _condition(ids, "status.isCompleted", False),  # noqa: FBT003
-            _condition(ids, "archived", False),  # noqa: FBT003
+            _condition(ids, "status.isCompleted", False),  # noqa: FBT003 - JSON value
+            _condition(ids, "archived", False),  # noqa: FBT003 - JSON value
             {
                 "type": "group",
                 "id": "when",

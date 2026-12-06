@@ -51,6 +51,10 @@ BREAK_S = 300
 MEETING_LEAD_S = 300
 MEETING_LENGTH_S = 1800
 EXIT_INTERRUPTED = 130
+CONSOLE_WORDS = 2
+"""Words in a console command such as ``mode focus``."""
+REQUEST_LINE_WORDS = 2
+"""Words in an HTTP request line that matter here: the method and the path."""
 
 SAMPLE_TASKS = (
     TaskRef("TaskNotes/Tasks/config-loader.md", "Write the bridge's config loader"),
@@ -94,7 +98,7 @@ class Outage(StrEnum):
     SILENT = "silent"
 
 
-@dataclass
+@dataclass  # mutable on purpose: the console and the Commands change it as the simulator runs
 class FakeBridge:
     """The smallest Bridge that can move the display through every Mode.
 
@@ -161,14 +165,14 @@ class FakeBridge:
                 self._start(command.task_id or "", now)
             case CommandName.PAUSE if self._running_pomodoro():
                 assert timer is not None  # noqa: S101 - narrowed by _running_pomodoro
-                assert timer.ends_at is not None  # noqa: S101
+                assert timer.ends_at is not None  # noqa: S101 - narrowed above
                 left = max(0, round((timer.ends_at - now).total_seconds()))
                 self._timer = replace(
                     timer, status=TimerStatus.PAUSED, ends_at=None, remaining_s=left
                 )
             case CommandName.RESUME if self._paused_pomodoro():
                 assert timer is not None  # noqa: S101 - narrowed by _paused_pomodoro
-                assert timer.remaining_s is not None  # noqa: S101
+                assert timer.remaining_s is not None  # noqa: S101 - narrowed above
                 self._timer = replace(
                     timer,
                     status=TimerStatus.RUNNING,
@@ -252,14 +256,14 @@ def console_line(bridge: FakeBridge, line: str, now: datetime) -> str:
     words = line.split()
     if not words:
         return ""
-    if len(words) == 2 and words[0] == "mode":  # noqa: PLR2004
+    if len(words) == CONSOLE_WORDS and words[0] == "mode":
         try:
             mode = Mode(words[1])
         except ValueError:
             return f"unknown mode {words[1]!r}; use one of {', '.join(m.value for m in Mode)}"
         bridge.set_mode(mode, now)
         return f"now in {mode.value}"
-    if len(words) == 2 and words[0] == "link":  # noqa: PLR2004
+    if len(words) == CONSOLE_WORDS and words[0] == "link":
         try:
             bridge.outage = Outage(words[1])
         except ValueError:
@@ -311,7 +315,7 @@ class _Writer(Protocol):
 
 async def _read_request(reader: asyncio.StreamReader) -> tuple[str, str, bytes] | None:
     parts = (await reader.readline()).decode("latin-1").split()
-    if len(parts) < 2:  # noqa: PLR2004
+    if len(parts) < REQUEST_LINE_WORDS:
         return None
     length = 0
     while line := (await reader.readline()).strip():

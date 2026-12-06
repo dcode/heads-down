@@ -105,6 +105,11 @@ globals:
   - { id: st_ends_at, type: long long, initial_value: "0" }
   - { id: st_remaining, type: int, initial_value: "0" }
   - { id: st_duration, type: int, initial_value: "1" }
+  # When the current countdown really began. `ends_at` moves when a Pomodoro is paused and resumed,
+  # so this is remembered from the first State of the countdown, not derived from `ends_at`.
+  - { id: st_started_at, type: long long, initial_value: "0" }
+  # Whether a State has arrived since the Link was last not live (a stale State may be out of date).
+  - { id: st_fresh, type: bool, initial_value: "false" }
   - { id: st_task_id, type: std::string, initial_value: '""' }
   - { id: st_task_title, type: std::string, initial_value: '""' }
   - { id: st_meeting_title, type: std::string, initial_value: '""' }
@@ -175,17 +180,21 @@ script:
           id(link) = heads_down::link_state(id(link_broker_up), id(link_bridge_online), id(link_heard_at),
                                             (long long) ::time(nullptr), ${staleness_timeout_s});
           if (id(link) != previous) ESP_LOGI("link", "Link is now %s", id(link).c_str());
+          if (id(link) != "live") id(st_fresh) = false;
       - script.execute: report_finished
       - script.execute: resolve_mode
       - script.execute: show_mode_page
       - script.execute: render_link
 
   # A running countdown is never interrupted by a Link loss, so it keeps its Page until it ends.
-  # Otherwise a Link that is not live means the disconnected Mode.
+  # Otherwise a Link that is not live means the disconnected Mode. When the Link recovers, a State
+  # from before the loss whose countdown has run out is not shown; the display falls back until a
+  # fresh State arrives, so a finished Pomodoro never sits at 0:00.
   - id: resolve_mode
     then:
       - lambda: |-
-          bool live = id(link) == "live" && !id(st_mode).empty();
+          bool expired = id(st_has_timer) && id(st_running) && id(st_ends_at) <= (long long) ::time(nullptr);
+          bool live = id(link) == "live" && !id(st_mode).empty() && (id(st_fresh) || !expired);
           bool counting = id(st_has_timer) && id(st_running) && id(st_ends_at) > (long long) ::time(nullptr);
           id(eff_mode) = (live || counting) ? id(st_mode) : std::string("disconnected");
 
@@ -201,7 +210,7 @@ script:
             - lambda: |-
                 id(finished_for) = id(st_ends_at);
                 id(outbox_finished) = heads_down::finished_json(
-                    id(st_kind), id(st_ends_at) - id(st_duration), id(st_ends_at),
+                    id(st_kind), id(st_started_at), id(st_ends_at),
                     id(st_kind) == "pomodoro" ? id(st_task_id) : std::string());
             - script.execute:
                 id: transmit_finished
@@ -231,6 +240,10 @@ script:
     then:
       - lambda: |-
           json::parse_json(body, [](JsonObject root) -> bool {
+            bool had_timer = id(st_has_timer);
+            std::string was_kind = id(st_kind);
+            std::string was_task = id(st_task_id);
+            int was_duration = id(st_duration);
             id(st_mode) = std::string(root["mode"] | "");
             JsonObject timer = root["timer"];
             id(st_has_timer) = !timer.isNull();
@@ -241,6 +254,16 @@ script:
             id(st_duration) = timer["duration_s"] | 1;
             if (id(st_duration) < 1) id(st_duration) = 1;
             id(st_task_id) = std::string(root["task"]["id"] | "");
+            // The same countdown (same kind, Task and length) keeps its first-seen start across a
+            // pause and resume; anything else starts a new one.
+            if (!id(st_has_timer)) {
+              id(st_started_at) = 0;
+            } else if (!(had_timer && was_kind == id(st_kind) && was_task == id(st_task_id) &&
+                         was_duration == id(st_duration) && id(st_started_at) > 0)) {
+              id(st_started_at) = id(st_running) ? id(st_ends_at) - id(st_duration)
+                                                  : (long long) ::time(nullptr) - (id(st_duration) - id(st_remaining));
+            }
+            id(st_fresh) = true;
             id(st_task_title) = std::string(root["task"]["title"] | "");
             id(st_meeting_title) = std::string(root["meeting"]["title"] | "");
             std::string start = std::string(root["meeting"]["start"] | "");

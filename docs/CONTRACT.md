@@ -106,6 +106,12 @@ when a countdown ran out while the Link was not `live`. The Bridge records it it
 has no Session for that interval, as a marked time entry on the Task note (see DESIGN.md). A Break
 is acknowledged and ignored. The message needs no change: the Task and the exact interval identify it.
 
+`started_at` is when the countdown really began, not `ends_at` minus `duration_s`: pausing and
+resuming moves `ends_at`. The State carries no start time, so the display remembers it from the
+first State of a countdown (the same kind, Task and `duration_s` keeps it across a pause and
+resume). A display that first sees a countdown after a pause has no earlier start to remember and
+derives one from what that State says; the Bridge's overlap check tolerates that.
+
 ## Decisions
 
 - **`meeting-soon` window and `not_now`.** The Mode lasts from the lead time (default 5 minutes,

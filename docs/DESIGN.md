@@ -97,6 +97,11 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
 - **A Link loss never interrupts a running Pomodoro or Break.** A corner indicator shows the Link.
   Pause, Resume and starting a Pomodoro are disabled until it is `live`, so the display and
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
+- **Display recovery.** When the Link returns to `live`, a State from before the loss whose
+  running countdown has already run out is not shown (the display stays on `disconnected`) until a
+  fresh State arrives, so a finished Pomodoro never sits at 0:00. The display also remembers when a
+  countdown first started, as the interval start for its Finished message, because `ends_at`
+  moves on a pause and resume.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
   session). TaskNotes has no completion endpoint, so it cannot be given a Session. On a Pomodoro's
   "finished" message the Bridge (`reconcile.py`) lists TaskNotes' Sessions for the interval's

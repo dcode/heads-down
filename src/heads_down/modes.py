@@ -89,7 +89,7 @@ class ModeEngine:
         Args:
             status: The work Pomodoro in progress, or None.
             now: The current time.
-            rest: The Break session in progress, or None.
+            rest: The Break status in progress, or None.
 
         Returns:
             Whether the State changed.
