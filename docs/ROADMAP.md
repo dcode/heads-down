@@ -24,6 +24,7 @@ Last updated: 2026-12-06.
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
+- [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 
 ## Confirm against the real thing
@@ -34,6 +35,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
 - [ ] ESPHome's `host` platform supports the `mqtt` component (needed to run the simulator against
       a real Bridge).
+- [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
+      due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 
 ## Next up
 
