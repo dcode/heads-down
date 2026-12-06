@@ -19,6 +19,8 @@ TASKNOTES_TOKEN_KEY = "tasknotes-token"  # noqa: S105 - the name of a keychain e
 
 DEFAULT_PORT = 8883
 DEFAULT_CLIENT_ID = "heads-down-bridge"
+DEFAULT_POLL_S = 5
+DEFAULT_WEBHOOK_PORT = 8765
 DEFAULT_MEETING_TAG = "meeting"
 DEFAULT_MEETING_MINUTES = 30
 
@@ -94,12 +96,16 @@ class Config:
         tasknotes: TaskNotes settings.
         vault: Vault settings.
         heartbeat_s: Seconds between heartbeats.
+        poll_s: Seconds between Pomodoro status polls.
+        webhook_port: Local port TaskNotes webhooks are delivered to.
     """
 
     mqtt: MqttConfig
     tasknotes: TaskNotesConfig
     vault: VaultConfig
     heartbeat_s: int
+    poll_s: int = DEFAULT_POLL_S
+    webhook_port: int = DEFAULT_WEBHOOK_PORT
 
 
 def _table(data: dict[str, Any], name: str) -> dict[str, Any]:
@@ -203,4 +209,6 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
             daily_note_path=_optional_str(vault, "vault", "daily_note_path", None),
         ),
         heartbeat_s=_positive(bridge, "bridge", "heartbeat_s", HEARTBEAT_S),
+        poll_s=_positive(bridge, "bridge", "poll_s", DEFAULT_POLL_S),
+        webhook_port=_positive(bridge, "bridge", "webhook_port", DEFAULT_WEBHOOK_PORT),
     )

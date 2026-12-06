@@ -6,13 +6,29 @@ real broker.
 """
 
 import ssl
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import aiomqtt
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from heads_down.bridge import Will
     from heads_down.config import MqttConfig
+
+
+@dataclass(frozen=True, slots=True)
+class IncomingMessage:
+    """A message received from the broker.
+
+    Attributes:
+        topic: The topic it arrived on.
+        payload: The raw payload (empty when the broker sent none).
+    """
+
+    topic: str
+    payload: bytes
 
 
 class AioMqttClient:
@@ -39,6 +55,14 @@ class AioMqttClient:
     ) -> None:
         """Publish a message."""
         await self._client.publish(topic, payload, qos=qos, retain=retain)
+
+    async def messages(self) -> AsyncIterator[IncomingMessage]:
+        """Yield each received message until the client disconnects."""
+        async for message in self._client.messages:
+            payload = message.payload
+            yield IncomingMessage(
+                str(message.topic), payload if isinstance(payload, bytes) else b""
+            )
 
 
 def build_client(config: MqttConfig, will: Will) -> AioMqttClient:

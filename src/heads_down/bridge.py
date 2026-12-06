@@ -6,8 +6,13 @@ MQTT client and the clock are injected so tests drive it through the harness.
 """
 
 import asyncio
+import hashlib
+import hmac
+import json
 import logging
+import secrets
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
@@ -19,19 +24,28 @@ from heads_down.contract import (
     COMMAND_TOPIC,
     FINISHED_TOPIC,
     HEARTBEAT_TOPIC,
+    STALENESS_TIMEOUT_S,
     STATE_TOPIC,
-    Mode,
-    State,
+    Command,
+    CommandName,
+    ContractError,
     TaskRef,
+    parse_command,
 )
+from heads_down.modes import ModeEngine
+from heads_down.pomodoro import WEBHOOK_EVENTS, PomodoroApi
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
 from heads_down.vault import VaultReader
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable, Mapping
+    from contextlib import AbstractAsyncContextManager
 
     from heads_down.config import Config
     from heads_down.tasknotes import TaskNotesApi
+    from heads_down.webhook import WebhookHandler
+
+    type Listen = Callable[[WebhookHandler], AbstractAsyncContextManager[None]]
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +67,20 @@ class Will:
     retain: bool
 
 
+class Incoming(Protocol):
+    """A message received from the broker."""
+
+    @property
+    def topic(self) -> str:
+        """The topic it arrived on."""
+        ...
+
+    @property
+    def payload(self) -> bytes:
+        """The raw payload."""
+        ...
+
+
 class MqttClient(Protocol):
     """The slice of an MQTT client the Bridge uses."""
 
@@ -72,6 +100,10 @@ class MqttClient(Protocol):
         self, topic: str, payload: str, qos: int = 0, *, retain: bool = False
     ) -> None:
         """Publish a message."""
+        ...
+
+    def messages(self) -> AsyncIterator[Incoming]:
+        """Yield each message received on the subscriptions, until the client disconnects."""
         ...
 
 
@@ -99,6 +131,7 @@ class SystemClock:
         await asyncio.sleep(seconds)
 
 
+SIGNATURE_HEADER = "x-tasknotes-signature"
 OFFLINE_WILL = Will(BRIDGE_TOPIC.name, BRIDGE_OFFLINE, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain)
 
 
@@ -116,6 +149,7 @@ class Bridge[C: MqttClient]:
         clock: Clock,
         *,
         tasknotes: TaskNotesApi | None = None,
+        listen: Listen | None = None,
     ) -> None:
         """Create a Bridge.
 
@@ -124,13 +158,22 @@ class Bridge[C: MqttClient]:
             client_factory: Builds a client (persistent session, TLS, credentials) that registers
                 the given last will when it connects.
             clock: The time source.
-            tasknotes: The TaskNotes API; without it the idle Task list stays empty.
+            tasknotes: The TaskNotes API; without it the idle Task list stays empty and Pomodoro
+                Commands do nothing.
+            listen: Serves webhook deliveries to the handler it is given while its context is open;
+                None means no listener.
         """
         self._config = config
         self._clock = clock
         self._vault = VaultReader(config.vault)
         self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
         self._tasks: tuple[TaskRef, ...] = ()
+        self._pomodoro = PomodoroApi(tasknotes)
+        self._engine = ModeEngine()
+        self._listen = listen
+        self._webhook_secret = secrets.token_hex(32)
+        self._registered = False
+        self.webhook_url = f"http://127.0.0.1:{config.webhook_port}/webhook"
         self.client: C = client_factory(OFFLINE_WILL)
 
     async def run(self) -> None:
@@ -146,27 +189,121 @@ class Bridge[C: MqttClient]:
             )
             await self.client.subscribe(COMMAND_TOPIC.name, COMMAND_TOPIC.qos)
             await self.client.subscribe(FINISHED_TOPIC.name, FINISHED_TOPIC.qos)
+            await self._refresh()
             await self._publish_state()
-            while True:
-                await self._clock.sleep(self._config.heartbeat_s)
-                await self.client.publish(
-                    HEARTBEAT_TOPIC.name,
-                    self._clock.now().isoformat(),
-                    HEARTBEAT_TOPIC.qos,
-                    retain=HEARTBEAT_TOPIC.retain,
-                )
-                await self._publish_state()
+            async with self._listening(), asyncio.TaskGroup() as group:
+                group.create_task(self._heartbeats())
+                group.create_task(self._receive())
+                group.create_task(self._poll())
         finally:
             await self.client.publish(
                 BRIDGE_TOPIC.name, BRIDGE_OFFLINE, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain
             )
             await self.client.disconnect()
 
+    def _listening(self) -> AbstractAsyncContextManager[None]:
+        if self._listen is None:
+            return nullcontext()
+        return self._listen(self.handle_webhook)
+
+    async def _heartbeats(self) -> None:
+        while True:
+            await self._clock.sleep(self._config.heartbeat_s)
+            await self.client.publish(
+                HEARTBEAT_TOPIC.name,
+                self._clock.now().isoformat(),
+                HEARTBEAT_TOPIC.qos,
+                retain=HEARTBEAT_TOPIC.retain,
+            )
+            await self._publish_state()
+
+    async def _poll(self) -> None:
+        """Pick up changes made in Obsidian, which TaskNotes does not announce (pause, resume)."""
+        while True:
+            await self._ensure_webhook()
+            await self._clock.sleep(self._config.poll_s)
+            if await self._refresh():
+                await self._publish_state()
+
+    async def _ensure_webhook(self) -> None:
+        if self._registered:
+            return
+        try:
+            await self._pomodoro.register_webhook(self.webhook_url, self._webhook_secret)
+        except TaskNotesError:
+            return
+        self._registered = True
+
+    async def handle_webhook(self, body: bytes, headers: Mapping[str, str]) -> int:
+        """Handle one TaskNotes webhook delivery.
+
+        Args:
+            body: The raw request body.
+            headers: The request headers.
+
+        Returns:
+            The HTTP status to answer with: 401 if the signature is missing or wrong, 400 if the
+            body is not a JSON object, otherwise 200.
+        """
+        signature = {k.lower(): v for k, v in headers.items()}.get(SIGNATURE_HEADER, "")
+        expected = hmac.new(self._webhook_secret.encode(), body, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            return 401
+        try:
+            event = json.loads(body).get("event")
+        except ValueError, AttributeError:
+            return 400
+        if event in WEBHOOK_EVENTS and await self._refresh():
+            await self._publish_state()
+        return 200
+
+    async def _receive(self) -> None:
+        async for message in self.client.messages():
+            if message.topic == COMMAND_TOPIC.name:
+                await self._on_command(message.payload)
+
+    async def _on_command(self, payload: bytes) -> None:
+        try:
+            command = parse_command(payload)
+        except ContractError:
+            return
+        age_s = (self._clock.now() - command.sent_at).total_seconds()
+        if age_s <= STALENESS_TIMEOUT_S:
+            await self._run(command)
+        await self._publish_state()
+
+    async def _run(self, command: Command) -> None:
+        """Send a Command that fits the current Mode to TaskNotes, then adopt the result."""
+        engine = self._engine
+        try:
+            if command.command is CommandName.START_POMODORO and not engine.focusing:
+                await self._pomodoro.start(command.task_id or "")
+            elif command.command is CommandName.PAUSE and engine.focusing and not engine.paused:
+                await self._pomodoro.pause()
+            elif command.command is CommandName.RESUME and engine.paused:
+                await self._pomodoro.resume()
+            else:
+                return
+        except TaskNotesError:
+            return
+        await self._refresh()
+
+    async def _refresh(self) -> bool:
+        """Read TaskNotes' Pomodoro status; return whether the State changed."""
+        try:
+            status = await self._pomodoro.status()
+        except TaskNotesError:
+            return False
+        return self._engine.apply(status, self._clock.now())
+
     async def _publish_state(self) -> None:
-        await self._refresh_tasks()
         now = self._clock.now()
-        agenda = self._vault.agenda(now.astimezone().date())
-        state = State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=self._tasks)
+        if self._engine.focusing:
+            state = self._engine.state(now)
+        else:
+            await self._refresh_tasks()
+            agenda = self._vault.agenda(now.astimezone().date())
+            state = self._engine.state(now, agenda=agenda, tasks=self._tasks)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )

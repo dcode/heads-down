@@ -44,6 +44,7 @@ def test_loads_defaults_and_secrets(tmp_path: Path, ca_file: Path) -> None:
     assert config.mqtt.client_id == "heads-down-bridge"
     assert config.mqtt.keepalive_s == 15
     assert config.heartbeat_s == 10
+    assert (config.poll_s, config.webhook_port) == (5, 8765)
     assert config.tasknotes.url == "http://127.0.0.1:8080"
     assert config.tasknotes.token == "tn-token"  # noqa: S105 - fake test value
     assert config.vault.path == tmp_path
@@ -54,10 +55,10 @@ def test_overrides(tmp_path: Path, ca_file: Path) -> None:
         'host = "broker',
         'port = 1884\nclient_id = "x"\nkeepalive_s = 20\nhost = "broker',
     )
-    text += "\n[bridge]\nheartbeat_s = 3\n"
+    text += "\n[bridge]\nheartbeat_s = 3\npoll_s = 2\nwebhook_port = 9000\n"
     config = load_config(write(tmp_path, text, ca_file), FakeSecrets.full())
     assert (config.mqtt.port, config.mqtt.client_id, config.mqtt.keepalive_s) == (1884, "x", 20)
-    assert config.heartbeat_s == 3
+    assert (config.heartbeat_s, config.poll_s, config.webhook_port) == (3, 2, 9000)
 
 
 def test_missing_file(tmp_path: Path) -> None:

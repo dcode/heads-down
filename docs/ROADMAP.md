@@ -24,6 +24,7 @@ Last updated: 2026-12-06.
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
+- [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
@@ -39,6 +40,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
+- [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
+      with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
+      signature over the raw body: start a Pomodoro from the display with the Bridge running.
 
 ## Next up
 
