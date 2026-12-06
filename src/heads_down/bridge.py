@@ -22,6 +22,7 @@ from heads_down.contract import (
     Mode,
     State,
 )
+from heads_down.vault import VaultReader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -113,6 +114,7 @@ class Bridge[C: MqttClient]:
         """
         self._config = config
         self._clock = clock
+        self._vault = VaultReader(config.vault)
         self.client: C = client_factory(OFFLINE_WILL)
 
     async def run(self) -> None:
@@ -145,7 +147,9 @@ class Bridge[C: MqttClient]:
             await self.client.disconnect()
 
     async def _publish_state(self) -> None:
-        state = State(mode=Mode.IDLE, sent_at=self._clock.now())
+        now = self._clock.now()
+        agenda = self._vault.agenda(now.astimezone().date())
+        state = State(mode=Mode.IDLE, sent_at=now, agenda=agenda)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
