@@ -1,14 +1,20 @@
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from harness import FakeClock, FakeMqttClient, FakeSecrets, InMemoryBroker, Message
+from harness import FakeClock, FakeMqttClient, FakeSecrets, FakeTaskNotes, InMemoryBroker, Message
 
 from heads_down import cli
 from heads_down.bridge import SystemClock, Will
 from heads_down.config import Config, MqttConfig, load_config
 from heads_down.contract import BRIDGE_ONLINE, BRIDGE_TOPIC
+
+if TYPE_CHECKING:
+    from heads_down.webhook import WebhookHandler
 
 CONFIG = """
 [mqtt]
@@ -47,8 +53,15 @@ def test_default_config_path_falls_back_to_dot_config(
 
 
 async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
-    config_file: Path, broker: InMemoryBroker, clock: FakeClock
+    config_file: Path,
+    broker: InMemoryBroker,
+    clock: FakeClock,
+    tasknotes: FakeTaskNotes,
 ) -> None:
+    @asynccontextmanager
+    async def listen(handler: WebhookHandler) -> AsyncGenerator[None]:
+        yield
+
     built: list[Config] = []
 
     def make_factory(config: Config) -> cli.ClientFactory[FakeMqttClient]:
@@ -60,7 +73,11 @@ async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
 
         return factory
 
-    task = asyncio.create_task(cli.serve(config_file, FakeSecrets.full(), make_factory, clock))
+    task = asyncio.create_task(
+        cli.serve(
+            config_file, FakeSecrets.full(), make_factory, clock, tasknotes=tasknotes, listen=listen
+        )
+    )
     for _ in range(5):
         await asyncio.sleep(0)
     assert broker.retained[BRIDGE_TOPIC.name].payload == BRIDGE_ONLINE.encode()

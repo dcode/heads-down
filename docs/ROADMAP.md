@@ -24,6 +24,7 @@ Last updated: 2026-12-06.
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
+- [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
 
 ## Confirm against the real thing
 
@@ -31,6 +32,9 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
+- [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
+      with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
+      signature over the raw body: start a Pomodoro from the display with the Bridge running.
 - [ ] ESPHome's `host` platform supports the `mqtt` component (needed to run the simulator against
       a real Bridge).
 

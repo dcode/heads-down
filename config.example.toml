@@ -19,3 +19,5 @@ path = "~/Documents/vault"
 
 [bridge]
 # heartbeat_s = 10                # optional
+# poll_s = 5                      # optional, seconds between Pomodoro status polls
+# webhook_port = 8765             # optional, local port TaskNotes webhooks are sent to

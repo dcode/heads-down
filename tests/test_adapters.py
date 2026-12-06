@@ -1,5 +1,7 @@
 import ssl
+from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Self
 
 import pytest
@@ -18,6 +20,14 @@ class FakeAio:
         self.kwargs = kwargs
         self.calls: list[tuple[Any, ...]] = []
         FakeAio.instances.append(self)
+
+    @property
+    def messages(self) -> AsyncIterator[SimpleNamespace]:
+        async def generate() -> AsyncIterator[SimpleNamespace]:
+            yield SimpleNamespace(topic="a/b", payload=b"hi")
+            yield SimpleNamespace(topic="a/c", payload=None)
+
+        return generate()
 
     async def __aenter__(self) -> Self:
         self.calls.append(("enter",))
@@ -89,6 +99,20 @@ async def test_aiomqtt_client_is_built_for_tls_with_the_ca_file_and_a_persistent
         ("subscribe", "a/b", 1),
         ("publish", "a/b", "hi", 1, True),
         ("exit",),
+    ]
+
+
+async def test_aiomqtt_client_yields_received_messages_as_topic_and_bytes(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(mqtt.aiomqtt, "Client", FakeAio)
+    monkeypatch.setattr(mqtt.ssl, "create_default_context", lambda **_: object())
+
+    client = mqtt.build_client(config.mqtt, Will("t/bridge", "offline", 1, retain=True))
+
+    assert [(m.topic, m.payload) async for m in client.messages()] == [
+        ("a/b", b"hi"),
+        ("a/c", b""),
     ]
 
 

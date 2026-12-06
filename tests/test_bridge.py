@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from harness import FakeClock, FakeMqttClient, InMemoryBroker, Message
+from harness import FakeClock, FakeMqttClient, FakeTaskNotes, InMemoryBroker, Message
 
 from heads_down.bridge import Bridge, Will
 from heads_down.config import Config, MqttConfig, TaskNotesConfig, VaultConfig
@@ -15,6 +15,8 @@ from heads_down.contract import (
     FINISHED_TOPIC,
     HEARTBEAT_TOPIC,
     STATE_TOPIC,
+    Command,
+    CommandName,
     Mode,
     parse_state,
 )
@@ -39,12 +41,14 @@ def config(tmp_path: Path) -> Config:
 
 
 @pytest.fixture
-def bridge(broker: InMemoryBroker, clock: FakeClock, config: Config) -> Bridge:
+def bridge(
+    broker: InMemoryBroker, clock: FakeClock, config: Config, tasknotes: FakeTaskNotes
+) -> Bridge:
     def factory(will: Will) -> FakeMqttClient:
         message = Message(will.topic, will.payload.encode(), will.qos, retain=will.retain)
         return broker.client(config.mqtt.client_id, persistent=True, will=message)
 
-    return Bridge(config, factory, clock)
+    return Bridge(config, factory, clock, tasknotes=tasknotes)
 
 
 @pytest.fixture
@@ -87,17 +91,21 @@ async def test_unclean_drop_publishes_the_offline_will(
     task.cancel()
 
 
-async def test_subscribes_to_commands_and_finished_with_qos_1(
+async def test_serves_commands_and_accepts_finished_messages_at_qos_1(
     bridge: Bridge, broker: InMemoryBroker, display: FakeMqttClient
 ) -> None:
     task = asyncio.create_task(bridge.run())
     await settle()
-    await display.publish(COMMAND_TOPIC.name, "x", qos=1)
+    display.received()
     await display.publish(FINISHED_TOPIC.name, "y", qos=1)
-    assert sorted(m.topic for m in bridge.client.received()) == [
-        COMMAND_TOPIC.name,
-        FINISHED_TOPIC.name,
-    ]
+    await settle()
+    assert display.received() == []
+
+    command = Command(CommandName.DISMISS, datetime(2026, 1, 5, 9, 0, tzinfo=UTC))
+    await display.publish(COMMAND_TOPIC.name, command.to_json(), qos=1)
+    await settle()
+
+    assert [m.topic for m in display.received()] == [STATE_TOPIC.name]
     task.cancel()
 
 

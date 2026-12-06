@@ -135,6 +135,19 @@ clean disconnect discards the will. Later tickets replace the fixed `idle` State
 engine's output. ESPHome runs through `uvx` for
 the simulator and is never a project dependency.
 
+### Focus
+
+`modes.py` holds a pure `ModeEngine` that turns TaskNotes' Pomodoro status into `idle` or `focus`
+State. `pomodoro.py` wraps the TaskNotes calls (start, pause, resume, status, webhook
+registration). A Command that fits the Mode is sent to TaskNotes and the status is read back, so
+TaskNotes stays the one source of truth. Commands older than the staleness timeout (queued while the
+display's Link was not live) and Commands that do not fit the Mode are ignored and the State is
+republished. Every `poll_s` the Bridge reads the status, which catches pauses made in Obsidian.
+`webhook.py` is a stdlib loopback HTTP listener; `Bridge.handle_webhook` verifies the HMAC-SHA256 of
+the raw body against a per-run random secret that the Bridge registers with TaskNotes (replacing an
+earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
+for a missing or wrong signature. `tasknotes_http.py` is the stdlib API client.
+
 ## Testing Decisions
 
 - Automated tests run against in-process fakes. Nothing in the suite contacts a real service.

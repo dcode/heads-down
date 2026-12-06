@@ -1,0 +1,117 @@
+"""Pomodoro control through the TaskNotes HTTP API.
+
+TaskNotes owns the timer. The Bridge sends it start, pause and resume requests and reads its
+status back, so the status is the one source for the `focus` Mode (a pause made in Obsidian shows
+up the same way as one made on the display).
+"""
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from heads_down.errors import TaskNotesError
+
+WEBHOOKS_PATH = "/api/webhooks"
+WEBHOOK_EVENTS = ("pomodoro.started", "pomodoro.completed", "pomodoro.interrupted")
+
+
+class TaskNotesApi(Protocol):
+    """The slice of the TaskNotes HTTP API client the Bridge uses."""
+
+    async def request(
+        self, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Send a request and return the JSON envelope, `{"success": false, ...}` on failure."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PomodoroStatus:
+    """A work Pomodoro as TaskNotes reports it.
+
+    Attributes:
+        task_id: The Task's path in the vault.
+        duration_s: Planned length in seconds.
+        paused: Whether it is paused rather than running.
+        remaining_s: Seconds left.
+    """
+
+    task_id: str
+    duration_s: int
+    paused: bool
+    remaining_s: int
+
+
+def parse_status(data: object) -> PomodoroStatus | None:
+    """Read a status payload, returning None when no work Pomodoro is in progress.
+
+    Args:
+        data: The `data` member of the status envelope.
+
+    Returns:
+        The Pomodoro in progress, or None.
+    """
+    if not isinstance(data, dict):
+        return None
+    session = data.get("currentSession")
+    if not isinstance(session, dict) or session.get("type", "work") != "work":
+        return None
+    task_id = session.get("taskPath")
+    planned = session.get("plannedDuration")
+    remaining = data.get("timeRemaining")
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    if not isinstance(planned, int | float) or not isinstance(remaining, int | float):
+        return None
+    if session.get("completed") or session.get("interrupted"):
+        return None
+    duration_s = int(planned * 60)
+    return PomodoroStatus(
+        task_id=task_id,
+        duration_s=duration_s,
+        paused=not data.get("isRunning"),
+        remaining_s=max(0, min(int(remaining), duration_s)),
+    )
+
+
+class PomodoroApi:
+    """Start, pause, resume and read the Pomodoro, and register webhooks."""
+
+    def __init__(self, api: TaskNotesApi) -> None:
+        """Wrap a TaskNotes client."""
+        self._api = api
+
+    async def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401 - JSON
+        envelope = await self._api.request(method, path, body)
+        if not envelope.get("success"):
+            msg = f"TaskNotes {method} {path} failed: {envelope.get('error', 'unknown error')}"
+            raise TaskNotesError(msg)
+        return envelope.get("data")
+
+    async def start(self, task_id: str) -> None:
+        """Start a Pomodoro on a Task."""
+        await self._call("POST", "/api/pomodoro/start", {"taskId": task_id})
+
+    async def pause(self) -> None:
+        """Pause the running Pomodoro."""
+        await self._call("POST", "/api/pomodoro/pause")
+
+    async def resume(self) -> None:
+        """Resume the paused Pomodoro."""
+        await self._call("POST", "/api/pomodoro/resume")
+
+    async def status(self) -> PomodoroStatus | None:
+        """Return the Pomodoro in progress, or None."""
+        return parse_status(await self._call("GET", "/api/pomodoro/status"))
+
+    async def register_webhook(self, url: str, secret: str) -> None:
+        """Register `url` for Pomodoro events, replacing an earlier registration of the same URL."""
+        existing = await self._call("GET", WEBHOOKS_PATH)
+        hooks = existing.get("webhooks") if isinstance(existing, dict) else existing
+        for hook in hooks if isinstance(hooks, list) else []:
+            if isinstance(hook, dict) and hook.get("url") == url and hook.get("id"):
+                await self._call("DELETE", f"{WEBHOOKS_PATH}/{hook['id']}")
+        await self._call(
+            "POST",
+            WEBHOOKS_PATH,
+            {"url": url, "events": list(WEBHOOK_EVENTS), "secret": secret, "active": True},
+        )
