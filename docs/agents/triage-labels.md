@@ -1,7 +1,7 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in
-this repo's issue tracker.
+The skills speak in terms of five canonical triage roles. This file maps those roles to the actual
+label strings used in this repo's issue tracker.
 
 | Label                | Meaning                                  |
 | -------------------- | ---------------------------------------- |
@@ -11,5 +11,5 @@ this repo's issue tracker.
 | `ready-for-human`    | Requires human implementation            |
 | `wontfix`            | Will not be actioned                     |
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this
-table.
+When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label
+string from this table.

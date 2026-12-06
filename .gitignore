@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# rumdl
+.rumdl_cache/
+
+# Never commit local environment details or secrets.
+*.env
+!.env.example
+.secrets/
+*.pem
+config.toml

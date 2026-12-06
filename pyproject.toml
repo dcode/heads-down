@@ -1,11 +1,11 @@
 [project]
 name = "heads-down"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A heads-up display for heads-down work."
 readme = "README.md"
-authors = [
-    { name = "Derek Ditch", email = "dcode@users.noreply.github.com" }
-]
+authors = [{ name = "Derek Ditch", email = "dcode@users.noreply.github.com" }]
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = []
 
@@ -13,17 +13,78 @@ dependencies = []
 heads-down = "heads_down:main"
 heads-down-sim = "heads_down.sim:main"
 
-[build-system]
-requires = ["uv_build>=0.11.7,<0.12.0"]
-build-backend = "uv_build"
-
 [dependency-groups]
 dev = [
-    "mypy>=1.18",
-    "pytest>=8.4",
-    "pytest-cov>=7.0",
-    "ruff>=0.14",
+    "pre-commit>=4.7",
+    "pytest>=9.0",
+    "pytest-asyncio>=1.4",
+    "pytest-cov>=7.1",
+    "ruff>=0.17",
+    "ty>=0.0.100",
 ]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/heads_down/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/heads_down"]
+
+# Default environment: `hatch run <script>` and `hatch shell`.
+[tool.hatch.envs.default]
+installer = "uv"
+dependency-groups = ["dev"]
+
+[tool.hatch.envs.default.scripts]
+types = "ty check {args}"
+hooks = "pre-commit run --all-files {args}"
+check = [
+    "hooks",
+    "pytest",
+]
+
+# `hatch test`: coverage comes from pytest-cov (see [tool.pytest.ini_options]),
+# so plain runs and `--cover` runs behave the same and both enforce the threshold.
+[tool.hatch.envs.hatch-test]
+installer = "uv"
+default-args = ["tests"]
+extra-dependencies = [
+    "pytest-asyncio>=1.4",
+    "pytest-cov>=7.1",
+]
+
+[[tool.hatch.envs.hatch-test.matrix]]
+python = ["3.14"]
+
+[tool.hatch.envs.hatch-test.scripts]
+run = "pytest{env:HATCH_TEST_ARGS:} {args}"
+run-cov = "pytest{env:HATCH_TEST_ARGS:} {args}"
+cov-combine = "python -c \"\""
+cov-report = "coverage report"
+
+# `hatch fmt`: use this project's [tool.ruff] settings instead of hatch's defaults.
+[tool.hatch.envs.hatch-static-analysis]
+installer = "uv"
+config-path = "none"
+dependencies = ["ruff>=0.17"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
+
+[tool.coverage.run]
+source = ["heads_down"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:"]
 
 [tool.ruff]
 line-length = 100
@@ -32,22 +93,42 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "COM812",  # conflicts with the formatter
-    "CPY001",  # no per-file copyright headers; see LICENSE
-    "D203",    # prefer D211
-    "D213",    # prefer D212
-    "T201",    # CLIs print
-    "S603",    # subprocess with a fixed, list-form command
+    "COM812", # conflicts with the formatter
+    "CPY001", # no per-file copyright headers; see LICENSE
+    "D203",   # prefer D211
+    "D213",   # prefer D212
+    "T201",   # CLIs print
+    "S603",   # subprocess with a fixed, list-form command
 ]
 
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "D", "TC003", "ANN401", "PLR2004", "FBT001", "INP001", "ARG001", "PLC0415"]
+# Tests use assert by design (S101) and need neither docstrings nor return annotations.
+"tests/**" = [
+    "S101",
+    "D",
+    "ANN",
+    "ASYNC240",
+    "TC003",
+    "ANN401",
+    "PLR2004",
+    "FBT001",
+    "INP001",
+    "ARG001",
+    "PLC0415",
+]
 
-[tool.mypy]
-strict = true
-python_version = "3.14"
-files = ["src", "tests"]
+[tool.ty.environment]
+python-version = "3.14"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = ["--cov=heads_down", "--cov-report=term-missing"]
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.rumdl]
+line-length = 100
+exclude = [".venv", "LICENSE"]

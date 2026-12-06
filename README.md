@@ -56,7 +56,8 @@ Needs [uv](https://docs.astral.sh/uv/) and Python 3.14.
 uv sync                 # install the project and dev tools
 uv run pytest           # tests, with coverage
 uv run ruff check       # lint
-uv run mypy             # type check (strict)
+uv run ty check         # type check (warnings are errors)
+uv run pre-commit run --all-files   # every hook
 uv run heads-down-sim   # build and open the display simulator
 ```
 
@@ -64,6 +65,11 @@ The simulator needs SDL2 and the Xcode command-line tools; see
 [display/README.md](display/README.md).
 
 Work is tracked in [GitHub issues](https://github.com/dcode/heads-down/issues).
+
+## Releasing
+
+Releases are GitHub releases only. Bump the version with `hatch version minor|patch|major`, commit,
+tag `v<version>` on that commit and push the tag. CI checks that the tag matches `__version__`.
 
 ## License
 

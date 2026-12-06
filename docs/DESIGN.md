@@ -1,0 +1,124 @@
+# heads-down design
+
+The design record: the problem, the decisions made and the reasons for them. What is done and
+what comes next is tracked in [ROADMAP.md](ROADMAP.md). Terms are defined in
+[GLOSSARY.md](../GLOSSARY.md); individual decisions are in [docs/adr](adr/). The full list of user
+stories and the testing plan are in [issue #1](https://github.com/dcode/heads-down/issues/1).
+
+## Problem Statement
+
+Deep work gets broken by the tools meant to support it. A phone, a browser tab or a menu-bar timer
+shows everything at once: notifications, other tasks, the whole calendar. Meanwhile the one thing
+that should interrupt a Pomodoro, a meeting about to start, is easy to miss while focused.
+
+The notes already live in an Obsidian vault with TaskNotes, so the vault should stay the single
+source of truth, and a display should be a view onto it rather than a second system to keep in
+sync.
+
+## Solution
+
+A small desk touchscreen that shows exactly one thing at a time, driven by a Python **Bridge** that
+reads the vault and publishes one **State** over MQTT. During a Pomodoro the display shows only the
+timer and the current Task. A Meeting breaks in shortly before it starts (5 minutes by default), and
+a tap decides whether to pause. When idle it shows the day's agenda, a task list and a Music
+Assistant player. The display counts down locally, sends **Commands** back when tapped, and keeps
+working, within limits, when the Bridge is gone.
+
+## User Stories
+
+The full numbered list (focus, meetings, idle and agenda, resilience, operating it, contributors)
+is in [issue #1](https://github.com/dcode/heads-down/issues/1).
+
+## Implementation Decisions
+
+### Overall shape
+
+```text
+Obsidian vault ──▶ Bridge ──MQTT──▶ display (ESP32-P4, 1024 × 600)
+  TaskNotes API       │  state            │
+  meeting notes       ◀─────────────────  │ command
+  daily notes                             └─▶ Music Assistant (directly)
+```
+
+- **The vault is the source of truth.** The Bridge reads it and publishes one State; the display
+  renders it ([ADR 0003](adr/0003-vault-is-source-of-truth-bridge-publishes-state.md)). Music is the
+  deliberate exception: the display talks to Music Assistant directly, so audio and the clock keep
+  working without the Bridge.
+- **Modes and Pages.** The Bridge decides the Mode (`focus`, `break`, `idle`, `meeting-soon`,
+  `after-meeting`, `disconnected`). A Mode owns one or more Pages; `idle` has three and
+  `disconnected` has two.
+- **Bridge modules.** Config (TOML, secrets in the keychain), an MQTT client (TLS with a configured
+  CA file, retained status and last will), a TaskNotes client (Pomodoro control, task queries,
+  signed webhooks), a vault reader (Meetings and Time blocks), a pure Mode engine and a reconciler.
+- **The Bridge runs on the vault's host.** The TaskNotes HTTP API exposes neither daily notes nor
+  Time blocks, so the Bridge reads those from disk and talks to TaskNotes over localhost.
+- **Display firmware.** ESPHome with LVGL on a Waveshare ESP32-P4 7" board, with one shared UI file
+  for the board and a desktop simulator
+  ([ADR 0002](adr/0002-esphome-lvgl-over-openhasp.md)). Audio goes out through an I2S DAC.
+
+### Behavior
+
+- **Break-in** happens a configurable time before a Meeting and never pauses a Pomodoro by itself.
+  Cancelled and declined Meetings do not trigger it. A Meeting with no `end` lasts a configurable
+  30 minutes.
+- **After a Meeting** the Bridge stops the paused Session, which TaskNotes records as
+  `interrupted`, then offers a new Pomodoro on the same Task.
+- **Countdowns** use an `ends_at` timestamp, so the display needs no per-second messages.
+- **The Link** (`live`, `stale`, `offline`) is derived from a retained status topic with a last
+  will, the display's own broker connection and a heartbeat timeout. Recommended defaults: keepalive
+  15 s, heartbeat 10 s, staleness timeout 30 s.
+- **A Link loss never interrupts a running Pomodoro or Break.** A corner indicator shows the Link.
+  Pause, Resume and starting a Pomodoro are disabled until it is `live`, so the display and
+  TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
+- **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
+  session). TaskNotes has no completion endpoint, so on return the Bridge records the time itself
+  if TaskNotes has no Session for that interval.
+- **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
+  polls Pomodoro status every few seconds.
+
+### Tooling and code style
+
+- Python 3.14+, uv for environments, hatchling build with the version read from `__version__`.
+- Async for all I/O, Google-style docstrings, strict annotations throughout (`X | None`, never
+  `Optional`; built-in generics such as `list[]`).
+- ruff (lint and format, line length 100, including the `S` security and `PT` pytest rules), ty
+  (type check, warnings are errors), rumdl (Markdown), taplo (TOML), all through pre-commit.
+  Settings live in `pyproject.toml`, except taplo's, which live in `.taplo.toml`.
+- pytest with branch coverage held at 100%. hatch scripts: `hatch test`, `hatch fmt`, `hatch run
+  types`, `hatch run hooks`, `hatch run check`, `hatch build`.
+- American English everywhere. Conventional-commit messages.
+- GitHub Actions: pre-commit job, test job on Linux and macOS, build job that installs the wheel
+  into a clean environment. A `v*` tag publishes a GitHub release (not to PyPI) after checking that
+  the tag matches `__version__`. Dependabot runs weekly for Actions and Python.
+
+### Dependencies
+
+Bridge runtime dependencies stay minimal and pure Python, with `ruamel.yaml` as the one accepted
+exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). ESPHome runs through `uvx` for
+the simulator and is never a project dependency.
+
+## Testing Decisions
+
+- Automated tests run against in-process fakes. Nothing in the suite contacts a real service.
+- Branch coverage is held at 100%; a line that cannot be tested is excluded with `# pragma: no
+  cover` and a reason.
+- What can only be verified by hand is listed in ROADMAP.md under "Confirm against the real thing",
+  with the command to run.
+
+## Out of Scope
+
+What this project deliberately does not do, each with the reason.
+
+- **Publishing to PyPI.** Releases are GitHub releases only. If the package is ever published, add a
+  trusted-publishing job to the release workflow.
+
+## Further Notes
+
+Findings, probe results and context that explain the decisions above.
+
+- TaskNotes' HTTP API is desktop-only, disabled by default and needs a bearer token. Its docs
+  disagree about binding to loopback only, so the design assumes the Bridge and TaskNotes share a
+  host.
+- Time blocks live under `timeblocks` in the daily note's frontmatter, with `HH:MM` times. Meeting
+  notes carry `title`, `date` and local `start`/`end` (`YYYY-MM-DDTHH:MM`).
+- The earlier openHASP plan and its page definitions are obsolete.
