@@ -10,8 +10,18 @@
 #   page_meeting_soon, page_after    - meeting interrupt and follow-up
 #   page_disconnected                - bridge offline (also the boot page)
 #
-# Until the bridge drives this over MQTT, the sample text and a local
-# countdown stand in for real data.
+# The UI renders the contract's State (docs/CONTRACT.md) and sends its Commands. It is
+# transport-agnostic: the including config feeds each State JSON document to the script
+# `apply_state` and must define the script `transmit_command` (payload: string) that delivers a
+# Command JSON document to the Bridge. sim.yaml does this over HTTP because ESPHome's `host`
+# platform has no `mqtt` component; the board uses MQTT.
+# The text in the widgets below is placeholder sample text until the first State arrives.
+
+esphome:
+  includes:
+    - heads_down.h
+
+json:
 
 substitutions:
   bg: "0x0E1116"
@@ -77,54 +87,514 @@ font:
     size: 80
     glyphs: ["\U0000E405", "\U0000E16F"]
 
-# --- Simulated state -------------------------------------------------------------
+# --- State and Commands ----------------------------------------------------------
+# One global per State field the UI renders. `apply_state` fills them; the render scripts read them.
 globals:
-  - { id: remaining_s, type: int, initial_value: "1122" }
-  - { id: paused, type: bool, initial_value: "false" }
+  - { id: st_mode, type: std::string, initial_value: '""' }
+  - { id: shown_mode, type: std::string, initial_value: '""' }
+  - { id: st_has_timer, type: bool, initial_value: "false" }
+  - { id: st_running, type: bool, initial_value: "false" }
+  - { id: st_ends_at, type: long long, initial_value: "0" }
+  - { id: st_remaining, type: int, initial_value: "0" }
+  - { id: st_duration, type: int, initial_value: "1" }
+  - { id: st_task_id, type: std::string, initial_value: '""' }
+  - { id: st_task_title, type: std::string, initial_value: '""' }
+  - { id: st_meeting_title, type: std::string, initial_value: '""' }
+  - { id: st_meeting_span, type: std::string, initial_value: '""' }
+  - { id: st_meeting_start, type: long long, initial_value: "0" }
+  - { id: st_task_ids, type: "std::vector<std::string>" }
+  - { id: st_task_titles, type: "std::vector<std::string>" }
+  - { id: ag_title, type: "std::vector<std::string>" }
+  - { id: ag_start, type: "std::vector<int>" }
+  - { id: ag_end, type: "std::vector<int>" }
+  - { id: ag_meeting, type: "std::vector<int>" }
+  - { id: ag_base, type: int, initial_value: "10" }
+  - { id: next_min, type: int, initial_value: "-1" }
+  - { id: next_title, type: std::string, initial_value: '""' }
+  - { id: outbox, type: std::string, initial_value: '""' }
   - { id: music_playing, type: bool, initial_value: "true" }
 
 script:
-  - id: render_focus
+  # Entry point for every State, whatever the transport. `body` is the State JSON document.
+  - id: apply_state
+    parameters:
+      body: string
+    then:
+      - lambda: |-
+          json::parse_json(body, [](JsonObject root) -> bool {
+            id(st_mode) = std::string(root["mode"] | "");
+            JsonObject timer = root["timer"];
+            id(st_has_timer) = !timer.isNull();
+            id(st_running) = id(st_has_timer) && std::string(timer["status"] | "") == "running";
+            id(st_ends_at) = heads_down::parse_utc(std::string(timer["ends_at"] | ""));
+            id(st_remaining) = timer["remaining_s"] | 0;
+            id(st_duration) = timer["duration_s"] | 1;
+            if (id(st_duration) < 1) id(st_duration) = 1;
+            id(st_task_id) = std::string(root["task"]["id"] | "");
+            id(st_task_title) = std::string(root["task"]["title"] | "");
+            id(st_meeting_title) = std::string(root["meeting"]["title"] | "");
+            std::string start = std::string(root["meeting"]["start"] | "");
+            std::string end = std::string(root["meeting"]["end"] | "");
+            id(st_meeting_start) = heads_down::parse_local_minute(start);
+            id(st_meeting_span) = start.size() >= 16 && end.size() >= 16
+                                      ? start.substr(11, 5) + " – " + end.substr(11, 5)
+                                      : std::string();
+            id(st_task_ids).clear();
+            id(st_task_titles).clear();
+            for (JsonObject task : root["tasks"].as<JsonArray>()) {
+              if (id(st_task_ids).size() >= 5) break;
+              id(st_task_ids).push_back(std::string(task["id"] | ""));
+              id(st_task_titles).push_back(std::string(task["title"] | ""));
+            }
+            id(ag_title).clear();
+            id(ag_start).clear();
+            id(ag_end).clear();
+            id(ag_meeting).clear();
+            id(next_min) = -1;
+            id(next_title) = "";
+            int now = heads_down::now_minutes_of_day();
+            for (JsonObject item : root["agenda"].as<JsonArray>()) {
+              if (id(ag_title).size() >= 5) break;
+              int s = heads_down::minutes_of_day(std::string(item["start"] | ""));
+              int e = heads_down::minutes_of_day(std::string(item["end"] | ""));
+              if (s < 0 || e < s) continue;
+              id(ag_title).push_back(std::string(item["title"] | ""));
+              id(ag_start).push_back(s);
+              id(ag_end).push_back(e);
+              id(ag_meeting).push_back(std::string(item["kind"] | "") == "meeting");
+              if (s > now && (id(next_min) < 0 || s < id(next_min))) {
+                id(next_min) = s;
+                id(next_title) = std::string(item["title"] | "");
+              }
+            }
+            id(ag_base) = id(ag_start).empty() ? now / 60 : *std::min_element(id(ag_start).begin(), id(ag_start).end()) / 60;
+            return true;
+          });
+      - script.execute: render_state
+      - script.execute: show_mode_page
+      - script.execute: render_timer
+      - script.execute: render_clock
+
+  # Switch Pages only when the Mode changes, so swiping between the idle Pages sticks.
+  - id: show_mode_page
+    then:
+      - if:
+          condition:
+            lambda: 'return id(st_mode) != id(shown_mode);'
+          then:
+            - lambda: id(shown_mode) = id(st_mode);
+            - if:
+                condition: { lambda: 'return id(st_mode) == "focus";' }
+                then: [ { lvgl.page.show: page_focus } ]
+            - if:
+                condition: { lambda: 'return id(st_mode) == "break";' }
+                then: [ { lvgl.page.show: page_break } ]
+            - if:
+                condition: { lambda: 'return id(st_mode) == "idle";' }
+                then: [ { lvgl.page.show: page_agenda } ]
+            - if:
+                condition: { lambda: 'return id(st_mode) == "meeting-soon";' }
+                then: [ { lvgl.page.show: page_meeting_soon } ]
+            - if:
+                condition: { lambda: 'return id(st_mode) == "after-meeting";' }
+                then: [ { lvgl.page.show: page_after } ]
+            - if:
+                condition: { lambda: 'return id(st_mode) == "disconnected";' }
+                then: [ { lvgl.page.show: page_disconnected } ]
+
+  # Text and visibility that change only when a State arrives.
+  - id: render_state
+    then:
+      - lvgl.label.update:
+          id: lbl_task
+          text: !lambda 'return id(st_task_title);'
+      - lvgl.label.update:
+          id: lbl_meeting_title
+          text: !lambda 'return id(st_meeting_title);'
+      - lvgl.label.update:
+          id: lbl_meeting_time
+          text: !lambda 'return id(st_meeting_span);'
+      - lvgl.label.update:
+          id: lbl_after_head
+          text: !lambda 'return id(st_meeting_title) + " ended";'
+      - lvgl.label.update:
+          id: lbl_after_task
+          text: !lambda 'return id(st_task_title).empty() ? std::string("Nothing queued") : id(st_task_title) + "?";'
+      - if:
+          condition:
+            lambda: 'return !id(st_task_id).empty();'
+          then:
+            - lvgl.widget.show: lbl_after_prompt
+            - lvgl.widget.show: lbl_after_meta
+            - lvgl.widget.show: btn_after_yes
+          else:
+            - lvgl.widget.hide: lbl_after_prompt
+            - lvgl.widget.hide: lbl_after_meta
+            - lvgl.widget.hide: btn_after_yes
+      - lvgl.label.update:
+          id: task_t1
+          text: !lambda 'return id(st_task_titles).size() > 0 ? id(st_task_titles)[0] : std::string();'
+      - if:
+          condition:
+            lambda: 'return id(st_task_ids).size() > 0;'
+          then:
+            - lvgl.widget.show: task_row1
+          else:
+            - lvgl.widget.hide: task_row1
+      - lvgl.label.update:
+          id: task_t2
+          text: !lambda 'return id(st_task_titles).size() > 1 ? id(st_task_titles)[1] : std::string();'
+      - if:
+          condition:
+            lambda: 'return id(st_task_ids).size() > 1;'
+          then:
+            - lvgl.widget.show: task_row2
+          else:
+            - lvgl.widget.hide: task_row2
+      - lvgl.label.update:
+          id: task_t3
+          text: !lambda 'return id(st_task_titles).size() > 2 ? id(st_task_titles)[2] : std::string();'
+      - if:
+          condition:
+            lambda: 'return id(st_task_ids).size() > 2;'
+          then:
+            - lvgl.widget.show: task_row3
+          else:
+            - lvgl.widget.hide: task_row3
+      - lvgl.label.update:
+          id: task_t4
+          text: !lambda 'return id(st_task_titles).size() > 3 ? id(st_task_titles)[3] : std::string();'
+      - if:
+          condition:
+            lambda: 'return id(st_task_ids).size() > 3;'
+          then:
+            - lvgl.widget.show: task_row4
+          else:
+            - lvgl.widget.hide: task_row4
+      - lvgl.label.update:
+          id: task_t5
+          text: !lambda 'return id(st_task_titles).size() > 4 ? id(st_task_titles)[4] : std::string();'
+      - if:
+          condition:
+            lambda: 'return id(st_task_ids).size() > 4;'
+          then:
+            - lvgl.widget.show: task_row5
+          else:
+            - lvgl.widget.hide: task_row5
+      - lvgl.label.update:
+          id: ag_h1
+          text: !lambda |-
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02d:00", (id(ag_base) + 0) % 24);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return id(ag_title).size() > 0 && heads_down::agenda_y(id(ag_start)[0], id(ag_base)) < 520;'
+          then:
+            - lvgl.label.update:
+                id: ag_t1
+                text: !lambda 'return id(ag_title)[0];'
+            - lvgl.label.update:
+                id: ag_w1
+                text: !lambda |-
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "%02d:%02d – %02d:%02d%s", id(ag_start)[0] / 60, id(ag_start)[0] % 60,
+                           id(ag_end)[0] / 60, id(ag_end)[0] % 60, id(ag_meeting)[0] ? " · meeting" : "");
+                  return std::string(buf);
+            - lvgl.widget.update:
+                id: agenda_slot1
+                y: !lambda 'return heads_down::agenda_y(id(ag_start)[0], id(ag_base));'
+                height: !lambda 'return heads_down::agenda_h(id(ag_start)[0], id(ag_end)[0]);'
+            - if:
+                condition:
+                  lambda: 'return id(ag_meeting)[0];'
+                then:
+                  - lvgl.widget.update: { id: agenda_slot1, bg_color: "${amber_tint}", border_color: "${amber}" }
+                  - lvgl.widget.update: { id: ag_w1, text_color: "${amber_soft}" }
+                else:
+                  - lvgl.widget.update: { id: agenda_slot1, bg_color: "${block_tint}", border_color: "${block_blue}" }
+                  - lvgl.widget.update: { id: ag_w1, text_color: "${block_soft}" }
+            - lvgl.widget.show: agenda_slot1
+          else:
+            - lvgl.widget.hide: agenda_slot1
+      - lvgl.label.update:
+          id: ag_h2
+          text: !lambda |-
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02d:00", (id(ag_base) + 1) % 24);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return id(ag_title).size() > 1 && heads_down::agenda_y(id(ag_start)[1], id(ag_base)) < 520;'
+          then:
+            - lvgl.label.update:
+                id: ag_t2
+                text: !lambda 'return id(ag_title)[1];'
+            - lvgl.label.update:
+                id: ag_w2
+                text: !lambda |-
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "%02d:%02d – %02d:%02d%s", id(ag_start)[1] / 60, id(ag_start)[1] % 60,
+                           id(ag_end)[1] / 60, id(ag_end)[1] % 60, id(ag_meeting)[1] ? " · meeting" : "");
+                  return std::string(buf);
+            - lvgl.widget.update:
+                id: agenda_slot2
+                y: !lambda 'return heads_down::agenda_y(id(ag_start)[1], id(ag_base));'
+                height: !lambda 'return heads_down::agenda_h(id(ag_start)[1], id(ag_end)[1]);'
+            - if:
+                condition:
+                  lambda: 'return id(ag_meeting)[1];'
+                then:
+                  - lvgl.widget.update: { id: agenda_slot2, bg_color: "${amber_tint}", border_color: "${amber}" }
+                  - lvgl.widget.update: { id: ag_w2, text_color: "${amber_soft}" }
+                else:
+                  - lvgl.widget.update: { id: agenda_slot2, bg_color: "${block_tint}", border_color: "${block_blue}" }
+                  - lvgl.widget.update: { id: ag_w2, text_color: "${block_soft}" }
+            - lvgl.widget.show: agenda_slot2
+          else:
+            - lvgl.widget.hide: agenda_slot2
+      - lvgl.label.update:
+          id: ag_h3
+          text: !lambda |-
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02d:00", (id(ag_base) + 2) % 24);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return id(ag_title).size() > 2 && heads_down::agenda_y(id(ag_start)[2], id(ag_base)) < 520;'
+          then:
+            - lvgl.label.update:
+                id: ag_t3
+                text: !lambda 'return id(ag_title)[2];'
+            - lvgl.label.update:
+                id: ag_w3
+                text: !lambda |-
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "%02d:%02d – %02d:%02d%s", id(ag_start)[2] / 60, id(ag_start)[2] % 60,
+                           id(ag_end)[2] / 60, id(ag_end)[2] % 60, id(ag_meeting)[2] ? " · meeting" : "");
+                  return std::string(buf);
+            - lvgl.widget.update:
+                id: agenda_slot3
+                y: !lambda 'return heads_down::agenda_y(id(ag_start)[2], id(ag_base));'
+                height: !lambda 'return heads_down::agenda_h(id(ag_start)[2], id(ag_end)[2]);'
+            - if:
+                condition:
+                  lambda: 'return id(ag_meeting)[2];'
+                then:
+                  - lvgl.widget.update: { id: agenda_slot3, bg_color: "${amber_tint}", border_color: "${amber}" }
+                  - lvgl.widget.update: { id: ag_w3, text_color: "${amber_soft}" }
+                else:
+                  - lvgl.widget.update: { id: agenda_slot3, bg_color: "${block_tint}", border_color: "${block_blue}" }
+                  - lvgl.widget.update: { id: ag_w3, text_color: "${block_soft}" }
+            - lvgl.widget.show: agenda_slot3
+          else:
+            - lvgl.widget.hide: agenda_slot3
+      - lvgl.label.update:
+          id: ag_h4
+          text: !lambda |-
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02d:00", (id(ag_base) + 3) % 24);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return id(ag_title).size() > 3 && heads_down::agenda_y(id(ag_start)[3], id(ag_base)) < 520;'
+          then:
+            - lvgl.label.update:
+                id: ag_t4
+                text: !lambda 'return id(ag_title)[3];'
+            - lvgl.label.update:
+                id: ag_w4
+                text: !lambda |-
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "%02d:%02d – %02d:%02d%s", id(ag_start)[3] / 60, id(ag_start)[3] % 60,
+                           id(ag_end)[3] / 60, id(ag_end)[3] % 60, id(ag_meeting)[3] ? " · meeting" : "");
+                  return std::string(buf);
+            - lvgl.widget.update:
+                id: agenda_slot4
+                y: !lambda 'return heads_down::agenda_y(id(ag_start)[3], id(ag_base));'
+                height: !lambda 'return heads_down::agenda_h(id(ag_start)[3], id(ag_end)[3]);'
+            - if:
+                condition:
+                  lambda: 'return id(ag_meeting)[3];'
+                then:
+                  - lvgl.widget.update: { id: agenda_slot4, bg_color: "${amber_tint}", border_color: "${amber}" }
+                  - lvgl.widget.update: { id: ag_w4, text_color: "${amber_soft}" }
+                else:
+                  - lvgl.widget.update: { id: agenda_slot4, bg_color: "${block_tint}", border_color: "${block_blue}" }
+                  - lvgl.widget.update: { id: ag_w4, text_color: "${block_soft}" }
+            - lvgl.widget.show: agenda_slot4
+          else:
+            - lvgl.widget.hide: agenda_slot4
+      - lvgl.label.update:
+          id: ag_h5
+          text: !lambda |-
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02d:00", (id(ag_base) + 4) % 24);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return id(ag_title).size() > 4 && heads_down::agenda_y(id(ag_start)[4], id(ag_base)) < 520;'
+          then:
+            - lvgl.label.update:
+                id: ag_t5
+                text: !lambda 'return id(ag_title)[4];'
+            - lvgl.label.update:
+                id: ag_w5
+                text: !lambda |-
+                  char buf[48];
+                  snprintf(buf, sizeof(buf), "%02d:%02d – %02d:%02d%s", id(ag_start)[4] / 60, id(ag_start)[4] % 60,
+                           id(ag_end)[4] / 60, id(ag_end)[4] % 60, id(ag_meeting)[4] ? " · meeting" : "");
+                  return std::string(buf);
+            - lvgl.widget.update:
+                id: agenda_slot5
+                y: !lambda 'return heads_down::agenda_y(id(ag_start)[4], id(ag_base));'
+                height: !lambda 'return heads_down::agenda_h(id(ag_start)[4], id(ag_end)[4]);'
+            - if:
+                condition:
+                  lambda: 'return id(ag_meeting)[4];'
+                then:
+                  - lvgl.widget.update: { id: agenda_slot5, bg_color: "${amber_tint}", border_color: "${amber}" }
+                  - lvgl.widget.update: { id: ag_w5, text_color: "${amber_soft}" }
+                else:
+                  - lvgl.widget.update: { id: agenda_slot5, bg_color: "${block_tint}", border_color: "${block_blue}" }
+                  - lvgl.widget.update: { id: ag_w5, text_color: "${block_soft}" }
+            - lvgl.widget.show: agenda_slot5
+          else:
+            - lvgl.widget.hide: agenda_slot5
+
+  # Everything that follows the clock: runs once a second and after each State.
+  - id: render_timer
     then:
       - lvgl.label.update:
           id: lbl_time
-          text: !lambda |-
-            static char buf[16];
-            int s = id(remaining_s);
-            snprintf(buf, sizeof(buf), "%d:%02d", s / 60, s % 60);
-            return std::string(buf);
+          text: !lambda 'return heads_down::clock_text(heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining)));'
       - lvgl.arc.update:
           id: arc_focus
-          value: !lambda return id(remaining_s);
+          value: !lambda 'return heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining)) * 1000 / id(st_duration);'
+      - lvgl.label.update:
+          id: lbl_break_time
+          text: !lambda 'return heads_down::clock_text(heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining)));'
+      - lvgl.arc.update:
+          id: arc_break
+          value: !lambda 'return heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining)) * 1000 / id(st_duration);'
       - lvgl.label.update:
           id: lbl_pause_icon
-          text: !lambda 'return id(paused) ? std::string("\U0000E037") : std::string("\U0000E034");'
+          text: !lambda 'return id(st_running) ? std::string("\U0000E034") : std::string("\U0000E037");'
       - lvgl.label.update:
           id: lbl_pause
-          text: !lambda 'return id(paused) ? std::string("Resume") : std::string("Pause");'
-
-  - id: start_pomodoro
-    parameters:
-      task: string
-    then:
-      - lambda: |-
-          id(remaining_s) = 1500;
-          id(paused) = false;
+          text: !lambda 'return id(st_running) ? std::string("Pause") : std::string("Resume");'
       - lvgl.label.update:
-          id: lbl_task
-          text: !lambda return task;
-      - script.execute: render_focus
-      - lvgl.page.show: page_focus
+          id: lbl_meeting_countdown
+          text: !lambda 'return heads_down::clock_text((int) (id(st_meeting_start) - (long long) ::time(nullptr)));'
+      - lvgl.label.update:
+          id: lbl_meeting_running
+          text: !lambda |-
+            if (!id(st_has_timer)) return std::string();
+            int left = heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining));
+            return std::string(id(st_running) ? "Pomodoro running: " : "Pomodoro paused: ") + id(st_task_title) +
+                   " · " + heads_down::clock_text(left) + " left";
+      - if:
+          condition:
+            lambda: 'return id(st_has_timer);'
+          then:
+            - lvgl.widget.show: box_meeting_running
+          else:
+            - lvgl.widget.hide: box_meeting_running
+      - if:
+          condition:
+            lambda: 'return id(st_has_timer) && id(st_running);'
+          then:
+            - lvgl.widget.show: btn_meeting_pause
+          else:
+            - lvgl.widget.hide: btn_meeting_pause
+
+  # Wall-clock text and the agenda's "now" marker.
+  - id: render_clock
+    then:
+      - lvgl.label.update:
+          id: lbl_agenda_clock
+          text: !lambda |-
+            char buf[8];
+            int m = heads_down::now_minutes_of_day();
+            snprintf(buf, sizeof(buf), "%02d:%02d", m / 60, m % 60);
+            return std::string(buf);
+      - lvgl.label.update:
+          id: lbl_agenda_date
+          text: !lambda |-
+            char buf[32];
+            std::time_t now = ::time(nullptr);
+            struct tm t;
+            localtime_r(&now, &t);
+            strftime(buf, sizeof(buf), "%A, %b %e", &t);
+            return std::string(buf);
+      - if:
+          condition:
+            lambda: 'return heads_down::now_minutes_of_day() >= id(ag_base) * 60 && heads_down::agenda_y(heads_down::now_minutes_of_day(), id(ag_base)) < 506;'
+          then:
+            - lvgl.widget.update:
+                id: agenda_now_line
+                y: !lambda 'return heads_down::agenda_y(heads_down::now_minutes_of_day(), id(ag_base)) - 2;'
+            - lvgl.widget.update:
+                id: agenda_now_dot
+                y: !lambda 'return heads_down::agenda_y(heads_down::now_minutes_of_day(), id(ag_base)) - 7;'
+            - lvgl.widget.show: agenda_now_line
+            - lvgl.widget.show: agenda_now_dot
+          else:
+            - lvgl.widget.hide: agenda_now_line
+            - lvgl.widget.hide: agenda_now_dot
+      - if:
+          condition:
+            lambda: 'return id(next_min) >= 0;'
+          then:
+            - lvgl.label.update:
+                id: lbl_break_next_hdr
+                text: !lambda |-
+                  char buf[24];
+                  snprintf(buf, sizeof(buf), "UP NEXT · %02d:%02d", id(next_min) / 60, id(next_min) % 60);
+                  return std::string(buf);
+            - lvgl.label.update:
+                id: lbl_break_next
+                text: !lambda 'return id(next_title);'
+            - lvgl.label.update:
+                id: lbl_break_next_in
+                text: !lambda |-
+                  char buf[24];
+                  snprintf(buf, sizeof(buf), "in %d min", id(next_min) - heads_down::now_minutes_of_day());
+                  return std::string(buf);
+            - lvgl.widget.show: box_break_next
+          else:
+            - lvgl.widget.hide: box_break_next
+
+  # Send one Command. `task_id` is empty except for start_pomodoro.
+  - id: send_command
+    parameters:
+      name: string
+      task_id: string
+    then:
+      - lambda: id(outbox) = heads_down::command_json(name, task_id);
+      - script.execute:
+          id: transmit_command
+          payload: !lambda 'return id(outbox);'
+
+  # A tap on task row `index` starts a Pomodoro on that Task.
+  - id: tap_task
+    parameters:
+      index: int
+    then:
+      - if:
+          condition:
+            lambda: 'return index < (int) id(st_task_ids).size();'
+          then:
+            - script.execute:
+                id: send_command
+                name: start_pomodoro
+                task_id: !lambda 'return id(st_task_ids)[index];'
 
 interval:
   - interval: 1s
     then:
-      - if:
-          condition:
-            lambda: return !id(paused) && id(remaining_s) > 0;
-          then:
-            - lambda: id(remaining_s) -= 1;
-            - script.execute: render_focus
+      - script.execute: render_timer
+      - script.execute: render_clock
 
 # --- LVGL ----------------------------------------------------------------------
 lvgl:
@@ -162,8 +632,6 @@ lvgl:
     - id: st_footer
       text_font: f_small
       text_color: ${quiet}
-  on_boot:
-    - script.execute: render_focus
 
   pages:
     # ================================================================ 1 Focus
@@ -177,8 +645,8 @@ lvgl:
             width: 440
             height: 440
             min_value: 0
-            max_value: 1500
-            value: 1122
+            max_value: 1000
+            value: 748
             rotation: 270
             start_angle: 0
             end_angle: 360
@@ -240,8 +708,13 @@ lvgl:
               - label: { id: lbl_pause_icon, text: "\U0000E034", text_font: f_icon, text_color: "${ink}" }
               - label: { id: lbl_pause, text: "Pause", text_font: f_button, text_color: "${ink}" }
             on_click:
-              - lambda: id(paused) = !id(paused);
-              - script.execute: render_focus
+              - if:
+                  condition:
+                    lambda: 'return id(st_running);'
+                  then:
+                    - script.execute: { id: send_command, name: pause, task_id: "" }
+                  else:
+                    - script.execute: { id: send_command, name: resume, task_id: "" }
 
     # ================================================================ 2 Break
     - id: page_break
@@ -254,8 +727,8 @@ lvgl:
             width: 440
             height: 440
             min_value: 0
-            max_value: 300
-            value: 252
+            max_value: 1000
+            value: 840
             rotation: 270
             start_angle: 0
             end_angle: 360
@@ -292,6 +765,7 @@ lvgl:
             text_font: f_h44
             text_color: ${ink}
         - obj:
+            id: box_break_next
             x: 560
             y: 208
             width: 408
@@ -303,12 +777,13 @@ lvgl:
             clickable: false
             scrollable: false
             widgets:
-              - label: { x: 26, y: 22, text: "UP NEXT · 10:30", text_font: f_small, text_color: "${quiet}", text_letter_space: 3 }
+              - label: { id: lbl_break_next_hdr, x: 26, y: 22, text: "UP NEXT · 10:30", text_font: f_small, text_color: "${quiet}", text_letter_space: 3 }
               - label: { id: lbl_break_next, x: 26, y: 52, text: "Sprint planning", text_font: f_button, text_color: "${ink}" }
               - label: { id: lbl_break_next_in, x: 26, y: 100, text: "Meeting in 26 min", text_font: f_small, text_color: "${amber}" }
-        # Shown only when allow_skip_break is set in the bridge config.
+        # Hidden: the contract has no Command for skipping a Break yet (see display/README.md).
         - button:
             id: btn_skip_break
+            hidden: true
             x: 560
             y: 440
             width: 408
@@ -319,8 +794,6 @@ lvgl:
             widgets:
               - label: { text: "\U0000E01F", text_font: f_icon, text_color: "${ink_soft}" }
               - label: { text: "Skip break", text_font: f_button, text_color: "${ink_soft}" }
-            on_click:
-              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
 
     # ================================================================ 3 Agenda
     - id: page_agenda
@@ -329,20 +802,20 @@ lvgl:
         - lambda: lv_indev_wait_release(lv_indev_active());
         - lvgl.page.show: page_tasks
       widgets:
-        - label: { x: 48, y: 30, text: "Saturday, Dec 5", text_font: f_h32, text_color: "${ink}" }
+        - label: { id: lbl_agenda_date, x: 48, y: 30, text: "Saturday, Dec 5", text_font: f_h32, text_color: "${ink}" }
         - label: { id: lbl_agenda_clock, align: TOP_RIGHT, x: -48, y: 30, text: "10:04", text_font: f_h32, text_color: "${quiet}" }
         # Hour labels and rules: 104 px per hour, timeline starts at y = 90.
-        - label: { x: 48, y: 77, text: "10:00", text_font: f_small, text_color: "${quiet}" }
-        - label: { x: 48, y: 181, text: "11:00", text_font: f_small, text_color: "${quiet}" }
-        - label: { x: 48, y: 285, text: "12:00", text_font: f_small, text_color: "${quiet}" }
-        - label: { x: 48, y: 389, text: "13:00", text_font: f_small, text_color: "${quiet}" }
-        - label: { x: 48, y: 493, text: "14:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { id: ag_h1, x: 48, y: 77, text: "10:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { id: ag_h2, x: 48, y: 181, text: "11:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { id: ag_h3, x: 48, y: 285, text: "12:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { id: ag_h4, x: 48, y: 389, text: "13:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { id: ag_h5, x: 48, y: 493, text: "14:00", text_font: f_small, text_color: "${quiet}" }
         - obj: { x: 128, y: 90, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
         - obj: { x: 128, y: 194, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
         - obj: { x: 128, y: 298, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
         - obj: { x: 128, y: 402, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
         - obj: { x: 128, y: 506, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
-        # Five agenda slots; the bridge will position, colour and hide these.
+        # Five agenda slots, positioned, sized and coloured by render_state.
         - obj:
             id: agenda_slot1
             x: 140
@@ -350,21 +823,22 @@ lvgl:
             width: 836
             height: 48
             radius: 12
-            bg_color: ${amber_tint}
+            bg_color: ${block_tint}
             border_width: 1
-            border_color: ${amber}
+            border_color: ${block_blue}
             pad_all: 0
             clickable: false
             scrollable: false
+            hidden: true
             widgets:
-              - label: { align: LEFT_MID, x: 18, text: "Sprint planning", text_font: f_item, text_color: "${ink}" }
-              - label: { align: RIGHT_MID, x: -18, text: "10:30 – 11:00 · meeting", text_font: f_small, text_color: "${amber_soft}" }
+              - label: { id: ag_t1, align: TOP_LEFT, x: 18, y: 8, text: "", text_font: f_item, text_color: "${ink}" }
+              - label: { id: ag_w1, align: TOP_RIGHT, x: -18, y: 11, text: "", text_font: f_small, text_color: "${block_soft}" }
         - obj:
             id: agenda_slot2
             x: 140
-            y: 196
+            y: 144
             width: 836
-            height: 152
+            height: 48
             radius: 12
             bg_color: ${block_tint}
             border_width: 1
@@ -372,13 +846,14 @@ lvgl:
             pad_all: 0
             clickable: false
             scrollable: false
+            hidden: true
             widgets:
-              - label: { align: TOP_LEFT, x: 18, y: 12, text: "Deep work: focus bridge", text_font: f_item, text_color: "${ink}" }
-              - label: { align: TOP_RIGHT, x: -18, y: 13, text: "11:00 – 12:30", text_font: f_small, text_color: "${block_soft}" }
+              - label: { id: ag_t2, align: TOP_LEFT, x: 18, y: 8, text: "", text_font: f_item, text_color: "${ink}" }
+              - label: { id: ag_w2, align: TOP_RIGHT, x: -18, y: 11, text: "", text_font: f_small, text_color: "${block_soft}" }
         - obj:
             id: agenda_slot3
             x: 140
-            y: 352
+            y: 144
             width: 836
             height: 48
             radius: 12
@@ -388,29 +863,14 @@ lvgl:
             pad_all: 0
             clickable: false
             scrollable: false
+            hidden: true
             widgets:
-              - label: { align: LEFT_MID, x: 18, text: "Lunch", text_font: f_item, text_color: "${ink}" }
-              - label: { align: RIGHT_MID, x: -18, text: "12:30 – 13:00", text_font: f_small, text_color: "${block_soft}" }
+              - label: { id: ag_t3, align: TOP_LEFT, x: 18, y: 8, text: "", text_font: f_item, text_color: "${ink}" }
+              - label: { id: ag_w3, align: TOP_RIGHT, x: -18, y: 11, text: "", text_font: f_small, text_color: "${block_soft}" }
         - obj:
             id: agenda_slot4
             x: 140
-            y: 404
-            width: 836
-            height: 48
-            radius: 12
-            bg_color: ${amber_tint}
-            border_width: 1
-            border_color: ${amber}
-            pad_all: 0
-            clickable: false
-            scrollable: false
-            widgets:
-              - label: { align: LEFT_MID, x: 18, text: "Design review", text_font: f_item, text_color: "${ink}" }
-              - label: { align: RIGHT_MID, x: -18, text: "13:00 – 13:30 · meeting", text_font: f_small, text_color: "${amber_soft}" }
-        - obj:
-            id: agenda_slot5
-            x: 140
-            y: 456
+            y: 144
             width: 836
             height: 48
             radius: 12
@@ -420,9 +880,27 @@ lvgl:
             pad_all: 0
             clickable: false
             scrollable: false
+            hidden: true
             widgets:
-              - label: { align: LEFT_MID, x: 18, text: "PR reviews", text_font: f_item, text_color: "${ink}" }
-              - label: { align: RIGHT_MID, x: -18, text: "13:30 – 14:00", text_font: f_small, text_color: "${block_soft}" }
+              - label: { id: ag_t4, align: TOP_LEFT, x: 18, y: 8, text: "", text_font: f_item, text_color: "${ink}" }
+              - label: { id: ag_w4, align: TOP_RIGHT, x: -18, y: 11, text: "", text_font: f_small, text_color: "${block_soft}" }
+        - obj:
+            id: agenda_slot5
+            x: 140
+            y: 144
+            width: 836
+            height: 48
+            radius: 12
+            bg_color: ${block_tint}
+            border_width: 1
+            border_color: ${block_blue}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            hidden: true
+            widgets:
+              - label: { id: ag_t5, align: TOP_LEFT, x: 18, y: 8, text: "", text_font: f_item, text_color: "${ink}" }
+              - label: { id: ag_w5, align: TOP_RIGHT, x: -18, y: 11, text: "", text_font: f_small, text_color: "${block_soft}" }
         # "Now" marker.
         - obj: { id: agenda_now_line, x: 122, y: 96, width: 854, height: 3, bg_color: "${focus_red}", border_width: 0, radius: 0, clickable: false }
         - obj: { id: agenda_now_dot, x: 116, y: 91, width: 13, height: 13, radius: 7, bg_color: "${focus_red}", border_width: 0, clickable: false }
@@ -472,10 +950,10 @@ lvgl:
             border_color: ${row_border}
             shadow_opa: TRANSP
             pad_all: 0
+            hidden: true
             pressed: { bg_color: "${surface}" }
             widgets:
-              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Write the bridge's config loader", text_font: f_row, text_color: "${ink}" }
-              - label: { x: 22, y: 42, text: "heads-down · in progress", text_font: f_small, text_color: "${quiet}" }
+              - label: { id: task_t1, align: LEFT_MID, x: 22, width: 800, long_mode: DOT, text: "", text_font: f_row, text_color: "${ink}" }
               - obj:
                   x: 862
                   y: 10
@@ -489,7 +967,7 @@ lvgl:
                   widgets:
                     - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
+              - script.execute: { id: tap_task, index: 0 }
         - button:
             id: task_row2
             x: 48
@@ -502,10 +980,10 @@ lvgl:
             border_color: ${row_border}
             shadow_opa: TRANSP
             pad_all: 0
+            hidden: true
             pressed: { bg_color: "${surface}" }
             widgets:
-              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Review PR: TLS context for MQTT client", text_font: f_row, text_color: "${ink}" }
-              - label: { x: 22, y: 42, text: "Bitbucket · waiting on you", text_font: f_small, text_color: "${quiet}" }
+              - label: { id: task_t2, align: LEFT_MID, x: 22, width: 800, long_mode: DOT, text: "", text_font: f_row, text_color: "${ink}" }
               - obj:
                   x: 862
                   y: 10
@@ -519,7 +997,7 @@ lvgl:
                   widgets:
                     - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Review PR: TLS context for MQTT client" }
+              - script.execute: { id: tap_task, index: 1 }
         - button:
             id: task_row3
             x: 48
@@ -532,10 +1010,10 @@ lvgl:
             border_color: ${row_border}
             shadow_opa: TRANSP
             pad_all: 0
+            hidden: true
             pressed: { bg_color: "${surface}" }
             widgets:
-              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Update sprint ticket estimates", text_font: f_row, text_color: "${ink}" }
-              - label: { x: 22, y: 42, text: "Jira · due today", text_font: f_small, text_color: "${quiet}" }
+              - label: { id: task_t3, align: LEFT_MID, x: 22, width: 800, long_mode: DOT, text: "", text_font: f_row, text_color: "${ink}" }
               - obj:
                   x: 862
                   y: 10
@@ -549,7 +1027,7 @@ lvgl:
                   widgets:
                     - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Update sprint ticket estimates" }
+              - script.execute: { id: tap_task, index: 2 }
         - button:
             id: task_row4
             x: 48
@@ -562,10 +1040,10 @@ lvgl:
             border_color: ${row_border}
             shadow_opa: TRANSP
             pad_all: 0
+            hidden: true
             pressed: { bg_color: "${surface}" }
             widgets:
-              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Issue Mosquitto cert from internal CA", text_font: f_row, text_color: "${ink}" }
-              - label: { x: 22, y: 42, text: "homelab · phase 0", text_font: f_small, text_color: "${quiet}" }
+              - label: { id: task_t4, align: LEFT_MID, x: 22, width: 800, long_mode: DOT, text: "", text_font: f_row, text_color: "${ink}" }
               - obj:
                   x: 862
                   y: 10
@@ -579,7 +1057,7 @@ lvgl:
                   widgets:
                     - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Issue Mosquitto cert from internal CA" }
+              - script.execute: { id: tap_task, index: 3 }
         - button:
             id: task_row5
             x: 48
@@ -592,10 +1070,10 @@ lvgl:
             border_color: ${row_border}
             shadow_opa: TRANSP
             pad_all: 0
+            hidden: true
             pressed: { bg_color: "${surface}" }
             widgets:
-              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Reply to design review comments", text_font: f_row, text_color: "${ink}" }
-              - label: { x: 22, y: 42, text: "Jira · due tomorrow", text_font: f_small, text_color: "${quiet}" }
+              - label: { id: task_t5, align: LEFT_MID, x: 22, width: 800, long_mode: DOT, text: "", text_font: f_row, text_color: "${ink}" }
               - obj:
                   x: 862
                   y: 10
@@ -609,7 +1087,7 @@ lvgl:
                   widgets:
                     - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Reply to design review comments" }
+              - script.execute: { id: tap_task, index: 4 }
         # Footer
         - button:
             align: BOTTOM_LEFT
@@ -792,6 +1270,7 @@ lvgl:
         - label: { align: TOP_RIGHT, x: -56, y: 52, text: "STARTS IN", text_font: f_caption, text_color: "${quiet}", text_letter_space: 3 }
         - label: { id: lbl_meeting_countdown, align: TOP_RIGHT, x: -56, y: 76, text: "4:52", text_font: f_count, text_color: "${amber}" }
         - obj:
+            id: box_meeting_running
             x: 56
             y: 300
             width: 912
@@ -806,6 +1285,7 @@ lvgl:
               - label: { align: LEFT_MID, x: 22, text: "\U0000E8B5", text_font: f_icon, text_color: "${focus_red}" }
               - label: { id: lbl_meeting_running, align: LEFT_MID, x: 70, width: 820, long_mode: DOT, text: "Pomodoro running: Write the bridge's config loader · 6:10 left", text_font: f_body, text_color: "${ink_soft}" }
         - button:
+            id: btn_meeting_pause
             x: 56
             y: 464
             width: 594
@@ -817,9 +1297,7 @@ lvgl:
             widgets:
               - label: { align: CENTER, text: "Pause for meeting", text_font: f_h32, text_color: "${on_amber}" }
             on_click:
-              - lambda: id(paused) = true;
-              - script.execute: render_focus
-              - lvgl.page.show: page_agenda
+              - script.execute: { id: send_command, name: pause, task_id: "" }
         - button:
             x: 670
             y: 464
@@ -828,15 +1306,23 @@ lvgl:
             styles: st_ghost_button
             widgets:
               - label: { align: CENTER, text: "Not now", text_font: f_button, text_color: "${ink}" }
+            # No Command: the contract has none for dismissing a Break-in, so this only hides the
+            # Page. The next Mode change brings the right Page back.
             on_click:
-              - lvgl.page.show: page_focus
+              - if:
+                  condition:
+                    lambda: 'return id(st_has_timer);'
+                  then:
+                    - lvgl.page.show: page_focus
+                  else:
+                    - lvgl.page.show: page_agenda
 
     # ================================================================ 7 After meeting
     - id: page_after
       styles: st_page
       widgets:
         - label: { x: 56, y: 50, text: "\U0000E5CA", text_font: f_icon, text_color: "${break_green}" }
-        - label: { x: 100, y: 54, text: "Sprint planning ended · paused session closed", text_font: f_caption, text_color: "${quiet}" }
+        - label: { id: lbl_after_head, x: 100, y: 54, text: "Sprint planning ended", text_font: f_caption, text_color: "${quiet}" }
         - obj:
             x: 56
             y: 160
@@ -847,10 +1333,11 @@ lvgl:
             scrollable: false
             layout: { type: FLEX, flex_flow: COLUMN, flex_align_main: CENTER, flex_align_cross: START, flex_align_track: START, pad_row: 14 }
             widgets:
-              - label: { text: "Start a new Pomodoro on", text_font: f_prompt, text_color: "${ink_soft}" }
+              - label: { id: lbl_after_prompt, text: "Start a new Pomodoro on", text_font: f_prompt, text_color: "${ink_soft}" }
               - label: { id: lbl_after_task, width: 912, long_mode: WRAP, text: "Write the bridge's config loader?", text_font: f_h64, text_color: "${ink}" }
-              - label: { text: "25 min focus · 2 Pomodoros done today", text_font: f_body, text_color: "${quiet}" }
+              - label: { id: lbl_after_meta, text: "25 min focus", text_font: f_body, text_color: "${quiet}" }
         - button:
+            id: btn_after_yes
             x: 56
             y: 464
             width: 594
@@ -864,7 +1351,7 @@ lvgl:
               - label: { text: "\U0000E037", text_font: f_icon, text_color: "${on_red}" }
               - label: { text: "Yes, start", text_font: f_h32, text_color: "${on_red}" }
             on_click:
-              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
+              - script.execute: { id: send_command, name: start_pomodoro, task_id: !lambda 'return id(st_task_id);' }
         - button:
             x: 670
             y: 464
@@ -874,7 +1361,7 @@ lvgl:
             widgets:
               - label: { align: CENTER, text: "No, show agenda", text_font: f_button, text_color: "${ink}" }
             on_click:
-              - lvgl.page.show: page_agenda
+              - script.execute: { id: send_command, name: dismiss, task_id: "" }
 
     # ================================================================ 9 Disconnected
     - id: page_disconnected

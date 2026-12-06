@@ -27,6 +27,7 @@ Last updated: 2026-12-06.
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
+- [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
 
 ## Confirm against the real thing
 
@@ -34,8 +35,8 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
-- [ ] ESPHome's `host` platform supports the `mqtt` component (needed to run the simulator against
-      a real Bridge).
+- [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
+      needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 
