@@ -93,6 +93,35 @@ inline std::string json_escape(const std::string &text) {
   return out;
 }
 
+// The Link as the display sees it: "live", "stale" or "offline". The Link is offline when the
+// display's own broker connection is down, when the retained bridge status says offline, or before
+// anything has been heard; it is stale when no State or heartbeat arrived within `timeout_s`.
+inline const char *link_state(bool broker_up, bool bridge_online, long long heard_at, long long now,
+                              int timeout_s) {
+  if (!broker_up || !bridge_online || heard_at == 0)
+    return "offline";
+  return now - heard_at > timeout_s ? "stale" : "live";
+}
+
+// "YYYY-MM-DDTHH:MM:SSZ" for an epoch second, the inverse of parse_utc.
+inline std::string format_utc(long long epoch) {
+  std::time_t t = (std::time_t) epoch;
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  char stamp[24];
+  std::strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &tm);
+  return stamp;
+}
+
+// Builds a contract Finished message. `task_id` is empty for a Break (sent as null).
+inline std::string finished_json(const std::string &kind, long long started_at, long long ended_at,
+                                 const std::string &task_id) {
+  std::string out = "{\"v\":1,\"kind\":\"" + kind + "\",\"started_at\":\"" + format_utc(started_at) +
+                    "\",\"ended_at\":\"" + format_utc(ended_at) + "\",\"task_id\":";
+  out += task_id.empty() ? "null" : "\"" + json_escape(task_id) + "\"";
+  return out + "}";
+}
+
 // Builds a contract Command. `task_id` is empty for every command except start_pomodoro.
 inline std::string command_json(const std::string &name, const std::string &task_id) {
   std::time_t now = std::time(nullptr);

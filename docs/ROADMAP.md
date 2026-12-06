@@ -31,6 +31,8 @@ Last updated: 2026-12-06.
 - [x] Meeting break-in: `meeting-soon` at the lead time, "Pause for meeting" and `not_now` (#9)
 - [x] Reconcile Pomodoros finished while the Bridge was away, as marked time entries (#11)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
+- [x] Link indicator, disconnected fallback and the Finished message (#14); the fake Bridge can
+      simulate outages
 - [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
       the display's Skip break button is wired, so #13's follow-up on it is done
 
@@ -40,6 +42,9 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
+- [ ] The Link on the real board: the simulator derives it from an HTTP poll, so the broker loss,
+      retained status and heartbeat paths run only once `device.yaml` wires MQTT (#15). Also confirm
+      that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`

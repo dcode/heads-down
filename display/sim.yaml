@@ -59,7 +59,28 @@ script:
           on_error:
             - logger.log: "Command not delivered; is the fake Bridge running?"
 
-# Poll the fake Bridge for the latest State and apply it only when it changed.
+  # The UI calls this to send a Finished message (a countdown that ended while the Link was down).
+  # The board's persistent MQTT session queues it until the Bridge returns; here the fake Bridge
+  # accepts it at once, even while it pretends to be offline.
+  - id: transmit_finished
+    parameters:
+      payload: string
+    then:
+      - logger.log:
+          format: "Finished: %s"
+          args: ['payload.c_str()']
+      - http_request.post:
+          url: ${bridge_url}/finished
+          request_headers:
+            Content-Type: application/json
+          body: !lambda 'return payload;'
+          on_error:
+            - logger.log: "Finished not delivered; is the fake Bridge running?"
+
+# Poll the fake Bridge for the latest State. The poll is the simulated transport, so it also tells the
+# display the Link: an answer is a State and a heartbeat in one (live), 503 is the retained status
+# topic saying offline, 204 is silence (no State, no heartbeat, so the Link goes stale after the
+# timeout) and no answer at all is the display's own broker connection being down.
 interval:
   - interval: 500ms
     then:
@@ -68,14 +89,43 @@ interval:
           capture_response: true
           on_response:
             then:
+              - script.execute:
+                  id: link_broker
+                  up: true
               - if:
                   condition:
-                    lambda: 'return response->status_code == 200 && body != id(last_state);'
+                    lambda: 'return response->status_code == 200;'
                   then:
-                    - lambda: id(last_state) = body;
                     - script.execute:
-                        id: apply_state
-                        body: !lambda 'return body;'
+                        id: link_bridge_status
+                        online: true
+                    - if:
+                        condition:
+                          lambda: 'return body != id(last_state);'
+                        then:
+                          - lambda: id(last_state) = body;
+                          - script.execute:
+                              id: apply_state
+                              body: !lambda 'return body;'
+                    - script.execute: link_heard
+              - if:
+                  condition:
+                    lambda: 'return response->status_code == 503;'
+                  then:
+                    - script.execute:
+                        id: link_bridge_status
+                        online: false
+              - if:
+                  condition:
+                    lambda: 'return response->status_code == 204;'
+                  then:
+                    - script.execute:
+                        id: link_bridge_status
+                        online: true
+          on_error:
+            - script.execute:
+                id: link_broker
+                up: false
 
 # Simulator-only overlay, drawn above every page.
 lvgl:
