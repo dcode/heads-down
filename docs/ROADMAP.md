@@ -28,6 +28,7 @@ Last updated: 2026-12-06.
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
+- [x] Meeting break-in: `meeting-soon` at the lead time, "Pause for meeting" and `not_now` (#9)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
 
 ## Confirm against the real thing

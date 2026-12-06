@@ -89,6 +89,7 @@ not `live`. It is in the schema so the display can reuse the same types.
 | `resume` | forbidden | Resume the paused Pomodoro |
 | `start_pomodoro` | required | Start a Pomodoro on that Task |
 | `dismiss` | forbidden | Leave `after-meeting` and return to `idle` |
+| `not_now` | forbidden | Dismiss the Break-in: leave `meeting-soon` for that Meeting and leave the Pomodoro as it is |
 
 Pause, Resume and `start_pomodoro` are only sent while the Link is `live`. The Bridge ignores a
 Command that does not fit the current Mode and republishes the State.
@@ -101,6 +102,11 @@ has no Session for that interval (see the open question in the roadmap).
 
 ## Decisions
 
+- **`meeting-soon` window and `not_now`.** The Mode lasts from the lead time (default 5 minutes,
+  `meeting_lead_minutes`) until the Meeting starts; it carries the live Pomodoro timer and Task if
+  there is one, and never pauses it by itself. `pause` pauses it and the Mode stays `meeting-soon`
+  with a paused timer. `not_now` hides the Break-in for that Meeting only (a later Meeting still
+  breaks in). It is additive, so `v` stays 1; a Bridge without it ignores the Command.
 - **State while a Pomodoro is paused.** The Mode stays `focus` and the timer is `paused` with
   `remaining_s` and no `ends_at`. A new Mode would duplicate a Page for no gain, and a paused
   Pomodoro is still the user's one thing. A Meeting that begins while a Pomodoro runs shows

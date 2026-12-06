@@ -23,6 +23,7 @@ DEFAULT_POLL_S = 5
 DEFAULT_WEBHOOK_PORT = 8765
 DEFAULT_MEETING_TAG = "meeting"
 DEFAULT_MEETING_MINUTES = 30
+DEFAULT_MEETING_LEAD_MINUTES = 5
 
 
 class SecretsProvider(Protocol):
@@ -98,6 +99,7 @@ class Config:
         heartbeat_s: Seconds between heartbeats.
         poll_s: Seconds between Pomodoro status polls.
         webhook_port: Local port TaskNotes webhooks are delivered to.
+        meeting_lead_minutes: How long before a Meeting the `meeting-soon` Mode starts.
     """
 
     mqtt: MqttConfig
@@ -106,6 +108,7 @@ class Config:
     heartbeat_s: int
     poll_s: int = DEFAULT_POLL_S
     webhook_port: int = DEFAULT_WEBHOOK_PORT
+    meeting_lead_minutes: int = DEFAULT_MEETING_LEAD_MINUTES
 
 
 def _table(data: dict[str, Any], name: str) -> dict[str, Any]:
@@ -211,4 +214,7 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
         heartbeat_s=_positive(bridge, "bridge", "heartbeat_s", HEARTBEAT_S),
         poll_s=_positive(bridge, "bridge", "poll_s", DEFAULT_POLL_S),
         webhook_port=_positive(bridge, "bridge", "webhook_port", DEFAULT_WEBHOOK_PORT),
+        meeting_lead_minutes=_positive(
+            bridge, "bridge", "meeting_lead_minutes", DEFAULT_MEETING_LEAD_MINUTES
+        ),
     )
