@@ -83,7 +83,7 @@ _Avoid_: Status, payload
 
 **Command**:
 A user intent sent from the display to the bridge on `focus/desk/command`, such as pause, resume or
-start a Pomodoro on a Task.
+start a Pomodoro on a Task, or dismiss the after-meeting offer.
 _Avoid_: Event, action
 
 **Bridge contract**:
