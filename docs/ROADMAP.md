@@ -7,8 +7,8 @@ Last updated: 2026-12-06.
 
 ## Where things stand
 
-- **Version:** 0.2.0, tagged `v0.2.0` (Bridge skeleton). The minor version is bumped when an
-  independent, working feature is completed.
+- **Version:** 0.3.0, tagged `v0.3.0` (Focus, idle agenda and Tasks, run at login). The minor
+  version is bumped when an independent, working feature is completed.
 - **State:** the display UI runs in a desktop simulator with sample data; the Bridge is a
   placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
   [DESIGN.md](DESIGN.md), the glossary and three ADRs.
@@ -24,12 +24,17 @@ Last updated: 2026-12-06.
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
+- [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
+- [x] Meeting break-in: `meeting-soon` at the lead time, "Pause for meeting" and `not_now` (#9)
+- [x] Reconcile Pomodoros finished while the Bridge was away, as marked time entries (#11)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
 - [x] Link indicator, disconnected fallback and the Finished message (#14); the fake Bridge can
       simulate outages
+- [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
+      the display's Skip break button is wired, so #13's follow-up on it is done
 
 ## Confirm against the real thing
 
@@ -44,6 +49,14 @@ environment. Give the exact command to run, and tick each one when it is checked
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
+- [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
+      with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
+      signature over the raw body: start a Pomodoro from the display with the Bridge running.
+- [ ] Break: TaskNotes' `short-break`/`long-break` session type and that `POST /api/pomodoro/stop`
+      ends a Break (used by `skip_break`): let a Pomodoro run out with the Bridge running.
+- [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
+      list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
+      by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 
 ## Next up
 
@@ -70,4 +83,3 @@ record the answer where it belongs (DESIGN.md or the code).
 - Do ad-hoc meetings created in a chat app appear on the synced calendar, and so as Meeting notes
   with an end time?
 - What are the exact `response` values in Meeting notes? Only `declined` is confirmed.
-- How does the Bridge record a finished Pomodoro that TaskNotes has no Session for?

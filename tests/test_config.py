@@ -44,6 +44,8 @@ def test_loads_defaults_and_secrets(tmp_path: Path, ca_file: Path) -> None:
     assert config.mqtt.client_id == "heads-down-bridge"
     assert config.mqtt.keepalive_s == 15
     assert config.heartbeat_s == 10
+    assert (config.poll_s, config.webhook_port) == (5, 8765)
+    assert config.meeting_lead_minutes == 5
     assert config.tasknotes.url == "http://127.0.0.1:8080"
     assert config.tasknotes.token == "tn-token"  # noqa: S105 - fake test value
     assert config.vault.path == tmp_path
@@ -54,10 +56,13 @@ def test_overrides(tmp_path: Path, ca_file: Path) -> None:
         'host = "broker',
         'port = 1884\nclient_id = "x"\nkeepalive_s = 20\nhost = "broker',
     )
-    text += "\n[bridge]\nheartbeat_s = 3\n"
+    text += (
+        "\n[bridge]\nheartbeat_s = 3\npoll_s = 2\nwebhook_port = 9000\nmeeting_lead_minutes = 10\n"
+    )
     config = load_config(write(tmp_path, text, ca_file), FakeSecrets.full())
     assert (config.mqtt.port, config.mqtt.client_id, config.mqtt.keepalive_s) == (1884, "x", 20)
-    assert config.heartbeat_s == 3
+    assert (config.heartbeat_s, config.poll_s, config.webhook_port) == (3, 2, 9000)
+    assert config.meeting_lead_minutes == 10
 
 
 def test_missing_file(tmp_path: Path) -> None:
@@ -160,3 +165,27 @@ def test_vault_agenda_settings(tmp_path: Path, ca_file: Path) -> None:
 def test_vault_agenda_settings_are_validated(tmp_path: Path, ca_file: Path) -> None:
     with pytest.raises(ConfigError, match=r"vault\.meeting_tag"):
         load_config(write(tmp_path, GOOD + 'meeting_tag = ""\n', ca_file), FakeSecrets.full())
+
+
+def test_break_settings_default_and_can_be_set(tmp_path: Path, ca_file: Path) -> None:
+    defaults = load_config(write(tmp_path, GOOD, ca_file), FakeSecrets.full())
+    assert (defaults.break_minutes, defaults.allow_skip_break) == (5, False)
+
+    text = GOOD + "\n[bridge]\nbreak_minutes = 10\nallow_skip_break = true\n"
+    config = load_config(write(tmp_path, text, ca_file), FakeSecrets.full())
+    assert (config.break_minutes, config.allow_skip_break) == (10, True)
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("allow_skip_break = 1", r"bridge\.allow_skip_break must be true or false"),
+        ("break_minutes = 0", r"bridge\.break_minutes must be a positive integer"),
+    ],
+)
+def test_break_settings_are_validated(
+    tmp_path: Path, ca_file: Path, line: str, message: str
+) -> None:
+    text = GOOD + f"\n[bridge]\n{line}\n"
+    with pytest.raises(ConfigError, match=message):
+        load_config(write(tmp_path, text, ca_file), FakeSecrets.full())

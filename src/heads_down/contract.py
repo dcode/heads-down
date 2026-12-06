@@ -84,6 +84,8 @@ class CommandName(StrEnum):
     RESUME = "resume"
     START_POMODORO = "start_pomodoro"
     DISMISS = "dismiss"
+    SKIP_BREAK = "skip_break"
+    NOT_NOW = "not_now"
 
 
 class AgendaKind(StrEnum):
@@ -132,6 +134,14 @@ def _int(data: dict[str, Any], key: str) -> int:
 
 def _opt_int(data: dict[str, Any], key: str) -> int | None:
     return None if data.get(key) is None else _int(data, key)
+
+
+def _opt_bool(data: dict[str, Any], key: str) -> bool:
+    value = data.get(key, False)
+    if not isinstance(value, bool):
+        msg = f"{key} must be a boolean"
+        raise ContractError(msg)
+    return value
 
 
 def _ts(text: str, key: str) -> datetime:
@@ -336,6 +346,8 @@ class State:
         meeting: The Meeting. Required in `meeting-soon` and `after-meeting`.
         agenda: Today's agenda for the idle Page.
         tasks: Startable Tasks for the idle Page.
+        skip_break_allowed: Whether a `skip_break` Command would be honored. Only ever true in
+            `break`; the display shows its Skip break button when it is true.
     """
 
     mode: Mode
@@ -345,6 +357,7 @@ class State:
     meeting: MeetingRef | None = None
     agenda: tuple[AgendaItem, ...] = ()
     tasks: tuple[TaskRef, ...] = ()
+    skip_break_allowed: bool = False
 
     def __post_init__(self) -> None:
         """Reject a State whose fields do not fit its Mode."""
@@ -362,6 +375,8 @@ class State:
                 problem = "after-meeting needs a meeting and no timer"
             case Mode.IDLE | Mode.DISCONNECTED if self.timer is not None:
                 problem = f"{self.mode.value} cannot carry a timer"
+        if problem is None and self.skip_break_allowed and self.mode is not Mode.BREAK:
+            problem = "only break can allow skipping the break"
         if problem is not None:
             raise ContractError(problem)
 
@@ -375,6 +390,7 @@ class State:
             "meeting": None if self.meeting is None else self.meeting.to_dict(),
             "agenda": [item.to_dict() for item in self.agenda],
             "tasks": [task.to_dict() for task in self.tasks],
+            "skip_break_allowed": self.skip_break_allowed,
         }
         return _dump(data)
 
@@ -404,6 +420,7 @@ def parse_state(payload: bytes | str) -> State:
         meeting=_opt(data, "meeting", MeetingRef.from_dict),
         agenda=tuple(AgendaItem.from_dict(item) for item in _list(data, "agenda")),
         tasks=tuple(TaskRef.from_dict(item) for item in _list(data, "tasks")),
+        skip_break_allowed=_opt_bool(data, "skip_break_allowed"),
     )
 
 

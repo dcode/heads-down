@@ -98,8 +98,24 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   Pause, Resume and starting a Pomodoro are disabled until it is `live`, so the display and
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
-  session). TaskNotes has no completion endpoint, so on return the Bridge records the time itself
-  if TaskNotes has no Session for that interval.
+  session). TaskNotes has no completion endpoint, so it cannot be given a Session. On a Pomodoro's
+  "finished" message the Bridge (`reconcile.py`) lists TaskNotes' Sessions for the interval's
+  day(s) (`GET /api/pomodoro/sessions?date=`). A Session on the same Task that overlaps the
+  interval means it is covered and the message is ignored. Otherwise the Bridge appends a time
+  entry `{startTime, endTime, description}` (UTC, millisecond ISO) to the Task note's
+  `timeEntries` frontmatter, the list TaskNotes reads for tracked time. A round-trip YAML edit
+  (`ruamel.yaml`) keeps formatting, comments and the body, and the file is replaced atomically.
+  The entry's description starts with `heads-down:` and its start time is exact, so an entry
+  already present is found and not written again: duplicates are impossible across redelivery
+  and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
+  poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
+  missing, outside the vault or without a frontmatter mapping, are logged and dropped.
+- **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
+  down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
+  it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
+  first of today's Tasks other than the one just worked on. `skip_break` is honored only when
+  `allow_skip_break` is on (default off), and the State's `skip_break_allowed` tells the display
+  whether to show the button.
 - **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
   polls Pomodoro status every few seconds.
 
@@ -146,7 +162,7 @@ the repository; `config.toml` is git-ignored and `config.example.toml` holds pla
 are never in the file. A missing setting or keychain entry stops the Bridge with a message that
 names it (never its value) and exit code 2. Sections: `[mqtt]` (host, username, `ca_file`,
 optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), optional `[bridge]`
-(`heartbeat_s`).
+(`heartbeat_s`, `poll_s`, `webhook_port`, `meeting_lead_minutes`).
 
 ### Bridge skeleton
 
@@ -160,6 +176,19 @@ publishes `offline` itself, because a
 clean disconnect discards the will. Later tickets replace the fixed `idle` State with the Mode
 engine's output. ESPHome runs through `uvx` for
 the simulator and is never a project dependency.
+
+### Focus
+
+`modes.py` holds a pure `ModeEngine` that turns TaskNotes' Pomodoro status into `idle` or `focus`
+State. `pomodoro.py` wraps the TaskNotes calls (start, pause, resume, status, webhook
+registration). A Command that fits the Mode is sent to TaskNotes and the status is read back, so
+TaskNotes stays the one source of truth. Commands older than the staleness timeout (queued while the
+display's Link was not live) and Commands that do not fit the Mode are ignored and the State is
+republished. Every `poll_s` the Bridge reads the status, which catches pauses made in Obsidian.
+`webhook.py` is a stdlib loopback HTTP listener; `Bridge.handle_webhook` verifies the HMAC-SHA256 of
+the raw body against a per-run random secret that the Bridge registers with TaskNotes (replacing an
+earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
+for a missing or wrong signature.
 
 ## Testing Decisions
 

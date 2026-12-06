@@ -1,6 +1,7 @@
 """An in-memory MQTT broker with retained messages, wills and persistent sessions."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 
@@ -142,6 +143,11 @@ class FakeMqttClient:
         assert self.connected, "connect first"
         data = payload.encode() if isinstance(payload, str) else payload
         self._broker.route(Message(topic, data, qos, retain=retain))
+
+    async def messages(self) -> AsyncIterator[Message]:
+        """Yield messages as they are delivered (what the Bridge consumes)."""
+        while True:
+            yield await self.inbox.get()
 
     def received(self) -> list[Message]:
         """Drain and return everything delivered so far, oldest first."""

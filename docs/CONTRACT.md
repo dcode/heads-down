@@ -57,6 +57,7 @@ the Link from these topics (see Link in the glossary); the Link is never sent on
 | `meeting` | `{title, start, end}` or null | Local `YYYY-MM-DDTHH:MM`; `end` is always present (the Bridge fills in its default) |
 | `agenda` | list | `{kind: meeting or timeblock, title, start, end}`, `HH:MM` |
 | `tasks` | list of `{id, title}` | Startable Tasks for the idle Page |
+| `skip_break_allowed` | boolean, optional | True only in `break`, when the Bridge would honor `skip_break`; absent means false |
 
 **Timer** is `{kind, status, duration_s, ends_at, remaining_s}`:
 
@@ -70,7 +71,7 @@ Mode rules, enforced when constructing and when parsing:
 | Mode | `timer` | `task` | `meeting` |
 |---|---|---|---|
 | `focus` | required, a Pomodoro, running or paused | required | |
-| `break` | required, a Break | | |
+| `break` | required, a Break | the next Task, optional | |
 | `idle` | absent | | |
 | `meeting-soon` | optional (the Pomodoro still counting down or paused) | | required |
 | `after-meeting` | absent | the Task on offer, optional | required |
@@ -89,18 +90,29 @@ not `live`. It is in the schema so the display can reuse the same types.
 | `resume` | forbidden | Resume the paused Pomodoro |
 | `start_pomodoro` | required | Start a Pomodoro on that Task |
 | `dismiss` | forbidden | Leave `after-meeting` and return to `idle` |
+| `skip_break` | forbidden | End the Break early and return to `idle`; honored only when the Bridge's `allow_skip_break` option is on |
+| `not_now` | forbidden | Dismiss the Break-in: leave `meeting-soon` for that Meeting and leave the Pomodoro as it is |
 
 Pause, Resume and `start_pomodoro` are only sent while the Link is `live`. The Bridge ignores a
 Command that does not fit the current Mode and republishes the State.
+
+`skip_break` was added after v1 shipped; it is additive, so older Bridges simply ignore it. The
+display shows its Skip break button only while the State has `skip_break_allowed`.
 
 ## Finished
 
 `{v, kind, started_at, ended_at, task_id}`, with `task_id` null for a Break. Sent by the display
 when a countdown ran out while the Link was not `live`. The Bridge records it itself if TaskNotes
-has no Session for that interval (see the open question in the roadmap).
+has no Session for that interval, as a marked time entry on the Task note (see DESIGN.md). A Break
+is acknowledged and ignored. The message needs no change: the Task and the exact interval identify it.
 
 ## Decisions
 
+- **`meeting-soon` window and `not_now`.** The Mode lasts from the lead time (default 5 minutes,
+  `meeting_lead_minutes`) until the Meeting starts; it carries the live Pomodoro timer and Task if
+  there is one, and never pauses it by itself. `pause` pauses it and the Mode stays `meeting-soon`
+  with a paused timer. `not_now` hides the Break-in for that Meeting only (a later Meeting still
+  breaks in). It is additive, so `v` stays 1; a Bridge without it ignores the Command.
 - **State while a Pomodoro is paused.** The Mode stays `focus` and the timer is `paused` with
   `remaining_s` and no `ends_at`. A new Mode would duplicate a Page for no gain, and a paused
   Pomodoro is still the user's one thing. A Meeting that begins while a Pomodoro runs shows
