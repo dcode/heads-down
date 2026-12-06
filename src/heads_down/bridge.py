@@ -6,6 +6,7 @@ MQTT client and the clock are injected so tests drive it through the harness.
 """
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,13 +22,18 @@ from heads_down.contract import (
     STATE_TOPIC,
     Mode,
     State,
+    TaskRef,
 )
+from heads_down.tasknotes import TaskNotesClient, TaskNotesError
 from heads_down.vault import VaultReader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from heads_down.config import Config
+    from heads_down.tasknotes import TaskNotesApi
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +109,14 @@ class Bridge[C: MqttClient]:
         client: The MQTT client, built by the factory with the `offline` last will.
     """
 
-    def __init__(self, config: Config, client_factory: Callable[[Will], C], clock: Clock) -> None:
+    def __init__(
+        self,
+        config: Config,
+        client_factory: Callable[[Will], C],
+        clock: Clock,
+        *,
+        tasknotes: TaskNotesApi | None = None,
+    ) -> None:
         """Create a Bridge.
 
         Args:
@@ -111,10 +124,13 @@ class Bridge[C: MqttClient]:
             client_factory: Builds a client (persistent session, TLS, credentials) that registers
                 the given last will when it connects.
             clock: The time source.
+            tasknotes: The TaskNotes API; without it the idle Task list stays empty.
         """
         self._config = config
         self._clock = clock
         self._vault = VaultReader(config.vault)
+        self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
+        self._tasks: tuple[TaskRef, ...] = ()
         self.client: C = client_factory(OFFLINE_WILL)
 
     async def run(self) -> None:
@@ -147,9 +163,19 @@ class Bridge[C: MqttClient]:
             await self.client.disconnect()
 
     async def _publish_state(self) -> None:
+        await self._refresh_tasks()
         now = self._clock.now()
         agenda = self._vault.agenda(now.astimezone().date())
-        state = State(mode=Mode.IDLE, sent_at=now, agenda=agenda)
+        state = State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=self._tasks)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
+
+    async def _refresh_tasks(self) -> None:
+        """Re-query today's Tasks; on failure keep the previous list and log the reason."""
+        if self._tasknotes is None:
+            return
+        try:
+            self._tasks = await self._tasknotes.today_tasks(self._clock.now().astimezone().date())
+        except TaskNotesError as error:
+            log.warning("keeping the previous Task list: %s", error)

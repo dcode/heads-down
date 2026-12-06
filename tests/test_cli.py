@@ -3,12 +3,13 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from harness import FakeClock, FakeMqttClient, FakeSecrets, InMemoryBroker, Message
+from harness import FakeClock, FakeMqttClient, FakeSecrets, FakeTaskNotes, InMemoryBroker, Message
 
 from heads_down import cli
 from heads_down.bridge import SystemClock, Will
 from heads_down.config import Config, MqttConfig, load_config
 from heads_down.contract import BRIDGE_ONLINE, BRIDGE_TOPIC
+from heads_down.tasknotes import HttpTaskNotesApi
 
 CONFIG = """
 [mqtt]
@@ -47,7 +48,7 @@ def test_default_config_path_falls_back_to_dot_config(
 
 
 async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
-    config_file: Path, broker: InMemoryBroker, clock: FakeClock
+    config_file: Path, broker: InMemoryBroker, clock: FakeClock, tasknotes: FakeTaskNotes
 ) -> None:
     built: list[Config] = []
 
@@ -60,10 +61,13 @@ async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
 
         return factory
 
-    task = asyncio.create_task(cli.serve(config_file, FakeSecrets.full(), make_factory, clock))
+    task = asyncio.create_task(
+        cli.serve(config_file, FakeSecrets.full(), make_factory, clock, lambda _: tasknotes)
+    )
     for _ in range(5):
         await asyncio.sleep(0)
     assert broker.retained[BRIDGE_TOPIC.name].payload == BRIDGE_ONLINE.encode()
+    assert tasknotes.calls_to("POST", "/api/tasks/query")
     assert built[0].mqtt.password == "fake-mqtt-password"  # noqa: S105
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -111,3 +115,8 @@ def test_real_client_factory_builds_a_tls_client(
     factory = cli._real_client_factory(config)  # noqa: SLF001 - wiring under test
     assert factory(Will("t", "offline", 1, retain=True)) == "client"
     assert built == [("broker.example.invalid", "offline")]
+
+
+def test_real_tasknotes_uses_the_configured_url_and_token(config_file: Path) -> None:
+    config = load_config(config_file, FakeSecrets.full())
+    assert isinstance(cli._real_tasknotes(config), HttpTaskNotesApi)  # noqa: SLF001
