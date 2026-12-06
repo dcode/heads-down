@@ -10,8 +10,10 @@ Usage::
     uv run heads-down-sim-bridge                 # serve on 127.0.0.1:8765, start idle
     uv run heads-down-sim-bridge --mode focus    # start in another Mode
 
-While it runs, type ``mode focus`` (or any Mode name) to force a Mode. Taps in the simulator arrive
-as Commands and move the fake Bridge through the Modes the way the real one will.
+While it runs, type ``mode focus`` (or any Mode name) to force a Mode, and ``link offline`` or
+``link silent`` to make the display see a Link loss (``link live`` restores it).
+Taps in the simulator arrive as Commands and move the fake Bridge through the Modes the way the
+real one will.
 """
 
 import argparse
@@ -20,6 +22,7 @@ import sys
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Protocol
 
@@ -29,6 +32,7 @@ from heads_down.contract import (
     Command,
     CommandName,
     ContractError,
+    Finished,
     MeetingRef,
     Mode,
     State,
@@ -37,6 +41,7 @@ from heads_down.contract import (
     TimerKind,
     TimerStatus,
     parse_command,
+    parse_finished,
 )
 
 DEFAULT_HOST = "127.0.0.1"
@@ -67,9 +72,26 @@ _REASONS = {
     200: "OK",
     202: "Accepted",
     400: "Bad Request",
+    204: "No Content",
     404: "Not Found",
     405: "Method Not Allowed",
+    503: "Service Unavailable",
 }
+
+
+class Outage(StrEnum):
+    """What the display's transport sees of the fake Bridge.
+
+    ``GET /state`` stands in for the board's MQTT subscriptions, so each value maps to one way the
+    Link goes wrong: ``live`` is a normal answer, ``offline`` is the retained status topic saying
+    ``offline`` (503), and ``silent`` is no State or heartbeat arriving (204), which the display
+    turns into ``stale`` once its timeout runs out. A refused connection is the display's own
+    broker loss and needs no value here: stop the process.
+    """
+
+    LIVE = "live"
+    OFFLINE = "offline"
+    SILENT = "silent"
 
 
 @dataclass
@@ -78,9 +100,14 @@ class FakeBridge:
 
     Attributes:
         received: Every valid Command that arrived, whether or not it changed anything.
+        finished: Every valid Finished message that arrived. It is kept even during an outage,
+            as the broker's persistent session would hold it for the Bridge.
+        outage: How the Bridge currently looks to the display. The Bridge itself keeps running.
     """
 
     received: list[Command] = field(default_factory=list)
+    finished: list[Finished] = field(default_factory=list)
+    outage: Outage = Outage.LIVE
     _mode: Mode = field(default=Mode.IDLE, init=False, repr=False)
     _timer: Timer | None = field(default=None, init=False, repr=False)
     _task: TaskRef | None = field(default=None, init=False, repr=False)
@@ -100,6 +127,7 @@ class FakeBridge:
             meeting=self._meeting,
             agenda=SAMPLE_AGENDA if self._mode is Mode.IDLE else (),
             tasks=SAMPLE_TASKS if self._mode is Mode.IDLE else (),
+            skip_break_allowed=self._mode is Mode.BREAK,
         )
 
     def set_mode(self, mode: Mode, now: datetime) -> None:
@@ -147,6 +175,8 @@ class FakeBridge:
                     ends_at=now + timedelta(seconds=timer.remaining_s),
                     remaining_s=None,
                 )
+            case CommandName.SKIP_BREAK if self._mode is Mode.BREAK:
+                self.set_mode(Mode.IDLE, now)
             case CommandName.DISMISS if self._mode is Mode.AFTER_MEETING:
                 self.set_mode(Mode.IDLE, now)
             case CommandName.NOT_NOW if self._mode is Mode.MEETING_SOON:
@@ -229,24 +259,47 @@ def console_line(bridge: FakeBridge, line: str, now: datetime) -> str:
             return f"unknown mode {words[1]!r}; use one of {', '.join(m.value for m in Mode)}"
         bridge.set_mode(mode, now)
         return f"now in {mode.value}"
-    return "Type 'mode <name>' to force a Mode, for example 'mode meeting-soon'."
+    if len(words) == 2 and words[0] == "link":  # noqa: PLR2004
+        try:
+            bridge.outage = Outage(words[1])
+        except ValueError:
+            return f"unknown link {words[1]!r}; use one of {', '.join(o.value for o in Outage)}"
+        return f"link is now {bridge.outage.value}"
+    return (
+        "Type 'mode <name>' to force a Mode, for example 'mode meeting-soon', "
+        "or 'link live|offline|silent' to simulate a Link loss."
+    )
+
+
+def _get_state(bridge: FakeBridge, now: datetime) -> tuple[int, str]:
+    if bridge.outage is Outage.OFFLINE:
+        return 503, "offline"
+    if bridge.outage is Outage.SILENT:
+        return 204, ""
+    return 200, bridge.state(now).to_json()
 
 
 def handle(
     bridge: FakeBridge, method: str, path: str, body: bytes, now: datetime
 ) -> tuple[int, str]:
-    """Answer one request. ``GET /state`` reads the State; ``POST /command`` sends a Command."""
+    """Answer one request.
+
+    ``GET /state`` reads the State (or reports an outage), ``POST /command`` sends a Command and
+    ``POST /finished`` sends a Finished message.
+    """
     route = (method, path)
     if route == ("GET", "/state"):
-        return 200, bridge.state(now).to_json()
-    if route == ("POST", "/command"):
+        return _get_state(bridge, now)
+    if route in {("POST", "/command"), ("POST", "/finished")}:
         try:
-            command = parse_command(body)
+            if path == "/command":
+                bridge.apply(parse_command(body), now)
+            else:
+                bridge.finished.append(parse_finished(body))
         except ContractError as error:
             return 400, str(error)
-        bridge.apply(command, now)
         return 202, ""
-    return (405 if path in {"/state", "/command"} else 404), ""
+    return (405 if path in {"/state", "/command", "/finished"} else 404), ""
 
 
 class _Writer(Protocol):
@@ -341,9 +394,16 @@ async def run(options: Options) -> None:  # pragma: no cover - sockets and stdin
         for command in bridge.received:
             print(f"received {command.to_json()}", flush=True)
         bridge.received.clear()
+        for record in bridge.finished:
+            print(f"finished {record.to_json()}", flush=True)
+        bridge.finished.clear()
 
     server = await asyncio.start_server(on_connect, options.host, options.port)
-    print(f"fake Bridge on http://{options.host}:{options.port}; type 'mode <name>'", flush=True)
+    print(
+        f"fake Bridge on http://{options.host}:{options.port}; "
+        "type 'mode <name>' or 'link <live|offline|silent>'",
+        flush=True,
+    )
     async with server:
         while line := await asyncio.to_thread(sys.stdin.readline):
             if reply := console_line(bridge, line, now()):

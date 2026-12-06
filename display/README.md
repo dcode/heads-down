@@ -65,20 +65,35 @@ like the real one: tap a task to start a Pomodoro, then Pause, Resume; a Pomodor
 and then idle. Each Command it receives is printed.
 
 The UI follows the State's Mode, counts down locally from `ends_at`, and sends `start_pomodoro`,
-`pause`, `resume`, `dismiss` (from the after-meeting "No, show agenda") and `not_now` (from the
-meeting-soon "Not now"). One button sends nothing because the contract has no Command for it yet:
-"Skip break" (hidden).
+`pause`, `resume`, `dismiss` (from the after-meeting "No, show agenda"), `not_now` (from the
+meeting-soon "Not now") and `skip_break` (the "Skip break" button, shown only while the State has
+`skip_break_allowed`). Every button sends a Command.
 
-To drive it from your own script, serve the same two routes: `GET /state` returns a State and
-`POST /command` accepts a Command.
+Simulate a Link loss by typing `link offline` (the retained status says offline), `link silent` (no
+State or heartbeat; the display goes `stale` after 30 s) or `link live`. Stopping the bridge
+process is the display's own broker loss. A Finished message the display sends is printed as
+`finished {...}`; the fake Bridge accepts it even while pretending to be offline, as the broker's
+persistent session would.
+
+To drive it from your own script, serve the same routes: `GET /state` returns a State (503 means
+the Bridge is offline, 204 means silence) and `POST /command` and `POST /finished`
+accept a Command and a Finished message.
 
 ## Current state
 
 - All eight pages render real State and send Commands in the simulator.
 - `ui.yaml` expects the including config to define the script `transmit_command` and to call the
   script `apply_state` with each State JSON document. `device.yaml` will do both over MQTT.
-- The Link indicator and the disconnected fallback are not built yet; the boot page is still the
-  focus page until they are.
+- The Link (`live`, `stale`, `offline`) is derived in `ui.yaml` from three reports the including
+  config makes: `link_broker(up)`, `link_bridge_status(online)` and `link_heard` (a State or
+  heartbeat arrived). A badge shows in the top-right corner whenever it is not `live`; a running
+  countdown keeps its Page; Pause, Resume and starting a Pomodoro are disabled (every Command is
+  held back); with nothing counting down the display shows `page_disconnected` (clock and a
+  "bridge offline" banner, swipe for now playing). A countdown that ends while the Link is not
+  `live` is sent through the script `transmit_finished` (a Finished message). The display boots on
+  the disconnected Page until the first State arrives.
+- `ui.yaml` also needs the including config to define the script `transmit_finished`. `device.yaml`
+  will map it to `focus/desk/finished` at QoS 1.
 - The agenda renders at most five entries; the now-playing page is still sample data.
 - Fonts come from Google Fonts at build time: Roboto Condensed for text,
   Material Icons for glyphs.

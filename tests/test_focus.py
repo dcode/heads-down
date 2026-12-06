@@ -366,15 +366,14 @@ async def test_a_signed_started_webhook_switches_the_state_to_focus(
     task.cancel()
 
 
-async def test_a_signed_completed_webhook_returns_the_state_to_idle(
+async def test_a_signed_interrupted_webhook_returns_the_state_to_idle(
     bridge: Bridge, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task, sender = await serve_registered(bridge, tasknotes, running(1500))
     tasknotes.stub("GET", "/api/pomodoro/status", NO_POMODORO)
     display.received()
 
-    for event in ("pomodoro.completed", "pomodoro.interrupted"):
-        assert await sender.deliver(bridge.handle_webhook, event, {}) == 200
+    assert await sender.deliver(bridge.handle_webhook, "pomodoro.interrupted", {}) == 200
 
     assert last_state(display).mode is Mode.IDLE
     task.cancel()

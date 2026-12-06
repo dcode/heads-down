@@ -11,10 +11,13 @@ from typing import TYPE_CHECKING, Any
 from heads_down.tasknotes import TaskNotesError
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from heads_down.tasknotes import TaskNotesApi
 
 WEBHOOKS_PATH = "/api/webhooks"
-WEBHOOK_EVENTS = ("pomodoro.started", "pomodoro.completed", "pomodoro.interrupted")
+COMPLETED_EVENT = "pomodoro.completed"
+WEBHOOK_EVENTS = ("pomodoro.started", COMPLETED_EVENT, "pomodoro.interrupted")
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +35,46 @@ class PomodoroStatus:
     duration_s: int
     paused: bool
     remaining_s: int
+
+
+@dataclass(frozen=True, slots=True)
+class BreakStatus:
+    """A Break session as TaskNotes reports it.
+
+    Attributes:
+        duration_s: Planned length in seconds.
+        remaining_s: Seconds left.
+    """
+
+    duration_s: int
+    remaining_s: int
+
+
+BREAK_TYPES = ("short-break", "long-break")
+
+
+def parse_break(data: object) -> BreakStatus | None:
+    """Read a status payload, returning None unless a Break session is in progress.
+
+    Args:
+        data: The `data` member of the status envelope.
+
+    Returns:
+        The Break in progress, or None.
+    """
+    if not isinstance(data, dict):
+        return None
+    session = data.get("currentSession")
+    if not isinstance(session, dict) or session.get("type") not in BREAK_TYPES:
+        return None
+    planned = session.get("plannedDuration")
+    remaining = data.get("timeRemaining")
+    if not isinstance(planned, int | float) or not isinstance(remaining, int | float):
+        return None
+    if session.get("completed") or session.get("interrupted"):
+        return None
+    duration_s = int(planned * 60)
+    return BreakStatus(duration_s, max(0, min(int(remaining), duration_s)))
 
 
 def parse_status(data: object) -> PomodoroStatus | None:
@@ -87,10 +130,6 @@ class PomodoroApi:
         """Start a Pomodoro on a Task."""
         await self._call("POST", "/api/pomodoro/start", {"taskId": task_id})
 
-    async def stop(self) -> None:
-        """Stop the Pomodoro; TaskNotes records the Session as interrupted."""
-        await self._call("POST", "/api/pomodoro/stop")
-
     async def pause(self) -> None:
         """Pause the running Pomodoro."""
         await self._call("POST", "/api/pomodoro/pause")
@@ -99,9 +138,18 @@ class PomodoroApi:
         """Resume the paused Pomodoro."""
         await self._call("POST", "/api/pomodoro/resume")
 
-    async def status(self) -> PomodoroStatus | None:
-        """Return the Pomodoro in progress, or None."""
-        return parse_status(await self._call("GET", "/api/pomodoro/status"))
+    async def stop(self) -> None:
+        """Stop the running session; TaskNotes records it as interrupted."""
+        await self._call("POST", "/api/pomodoro/stop")
+
+    async def read(self) -> tuple[PomodoroStatus | None, BreakStatus | None]:
+        """Return the work Pomodoro and the Break in progress; at most one of them is set."""
+        data = await self._call("GET", "/api/pomodoro/status")
+        return parse_status(data), parse_break(data)
+
+    async def sessions(self, day: date) -> object:
+        """Return TaskNotes' Pomodoro Sessions for a day, as the API reports them."""
+        return await self._call("GET", f"/api/pomodoro/sessions?date={day.isoformat()}")
 
     async def register_webhook(self, url: str, secret: str) -> None:
         """Register `url` for Pomodoro events, replacing an earlier registration of the same URL."""

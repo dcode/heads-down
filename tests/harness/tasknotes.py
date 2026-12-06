@@ -45,7 +45,7 @@ class FakeTaskNotes:
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Record the call and return the next stubbed envelope."""
-        key = (method.upper(), path)
+        key = (method.upper(), path.split("?", maxsplit=1)[0])
         self.calls.append(Call(key[0], path, body))
         if (effect := self._effects.get(key)) is not None:
             effect()
@@ -56,7 +56,7 @@ class FakeTaskNotes:
 
     def calls_to(self, method: str, path: str) -> list[Call]:
         """Return the recorded calls for one route."""
-        return [c for c in self.calls if (c.method, c.path) == (method.upper(), path)]
+        return [c for c in self.calls if (c.method, c.path.split("?")[0]) == (method.upper(), path)]
 
 
 def sign(secret: str, body: bytes) -> str:

@@ -29,7 +29,12 @@ Last updated: 2026-12-06.
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
 - [x] Meeting break-in: `meeting-soon` at the lead time, "Pause for meeting" and `not_now` (#9)
+- [x] Reconcile Pomodoros finished while the Bridge was away, as marked time entries (#11)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
+- [x] Link indicator, disconnected fallback and the Finished message (#14); the fake Bridge can
+      simulate outages
+- [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
+      the display's Skip break button is wired, so #13's follow-up on it is done
 
 ## Confirm against the real thing
 
@@ -37,6 +42,9 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
+- [ ] The Link on the real board: the simulator derives it from an HTTP poll, so the broker loss,
+      retained status and heartbeat paths run only once `device.yaml` wires MQTT (#15). Also confirm
+      that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
@@ -44,6 +52,11 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.
+- [ ] Break: TaskNotes' `short-break`/`long-break` session type and that `POST /api/pomodoro/stop`
+      ends a Break (used by `skip_break`): let a Pomodoro run out with the Bridge running.
+- [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
+      list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
+      by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
 
@@ -72,4 +85,3 @@ record the answer where it belongs (DESIGN.md or the code).
 - Do ad-hoc meetings created in a chat app appear on the synced calendar, and so as Meeting notes
   with an end time?
 - What are the exact `response` values in Meeting notes? Only `declined` is confirmed.
-- How does the Bridge record a finished Pomodoro that TaskNotes has no Session for?

@@ -12,7 +12,7 @@ import json
 import logging
 import secrets
 import time
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import PurePosixPath
@@ -30,12 +30,15 @@ from heads_down.contract import (
     Command,
     CommandName,
     ContractError,
+    Finished,
     MeetingRef,
     TaskRef,
     parse_command,
+    parse_finished,
 )
 from heads_down.modes import ModeEngine
-from heads_down.pomodoro import WEBHOOK_EVENTS, PomodoroApi
+from heads_down.pomodoro import COMPLETED_EVENT, WEBHOOK_EVENTS, PomodoroApi
+from heads_down.reconcile import Reconciler
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
 from heads_down.vault import LOCAL_DATETIME, Meeting, VaultReader
 
@@ -171,7 +174,7 @@ class Bridge[C: MqttClient]:
         self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
         self._tasks: tuple[TaskRef, ...] = ()
         self._pomodoro = PomodoroApi(tasknotes)
-        self._engine = ModeEngine()
+        self._engine = ModeEngine(allow_skip_break=config.allow_skip_break)
         self._meetings: tuple[datetime, date, list[Meeting]] | None = None
         self._breakin: Meeting | None = None
         self._underway: Meeting | None = None
@@ -179,6 +182,8 @@ class Bridge[C: MqttClient]:
         self._stale_pause: str | None = None
         self._after: tuple[Meeting, TaskRef | None] | None = None
         self._dismissed: set[tuple[str, datetime]] = set()
+        self._reconciler = Reconciler(config.vault.path, self._pomodoro)
+        self._unsettled: list[Finished] = []
         self._listen = listen
         self._poll_interval = timedelta(seconds=config.poll_s)
         self._webhook_secret = secrets.token_hex(32)
@@ -232,6 +237,7 @@ class Bridge[C: MqttClient]:
         while True:
             await self._ensure_webhook()
             await self._clock.sleep(self._config.poll_s)
+            await self._settle_finished()
             changed = await self._refresh()
             changed = await self._advance_meetings() or changed
             if changed or self._upcoming(self._clock.now()) != self._breakin:
@@ -265,14 +271,36 @@ class Bridge[C: MqttClient]:
             event = json.loads(body).get("event")
         except ValueError, AttributeError:
             return 400
-        if event in WEBHOOK_EVENTS and await self._refresh():
-            await self._publish_state()
+        if event in WEBHOOK_EVENTS:
+            changed = await self._refresh()
+            if event == COMPLETED_EVENT and not (self._engine.focusing or self._engine.resting):
+                self._engine.begin_break(self._clock.now(), self._config.break_minutes * 60)
+                changed = True
+            if changed:
+                await self._publish_state()
         return 200
 
     async def _receive(self) -> None:
         async for message in self.client.messages():
             if message.topic == COMMAND_TOPIC.name:
                 await self._on_command(message.payload)
+            else:  # the only other subscription is FINISHED_TOPIC
+                await self._on_finished(message.payload)
+
+    async def _on_finished(self, payload: bytes) -> None:
+        """Queue a finished interval and try to settle it (see `Reconciler`)."""
+        try:
+            finished = parse_finished(payload)
+        except ContractError:
+            return
+        if finished not in self._unsettled:
+            self._unsettled.append(finished)
+        await self._settle_finished()
+
+    async def _settle_finished(self) -> None:
+        """Settle queued intervals; any TaskNotes could not be asked about wait for the next try."""
+        outcomes = [(item, await self._reconciler.settle(item)) for item in self._unsettled]
+        self._unsettled = [item for item, settled in outcomes if not settled]
 
     async def _on_command(self, payload: bytes) -> None:
         try:
@@ -302,6 +330,10 @@ class Bridge[C: MqttClient]:
                 await self._pomodoro.pause()
             elif command.command is CommandName.RESUME and engine.paused:
                 await self._pomodoro.resume()
+            elif command.command is CommandName.SKIP_BREAK and engine.can_skip_break:
+                with suppress(TaskNotesError):
+                    await self._pomodoro.stop()
+                engine.skip_break()
             else:
                 return
         except TaskNotesError:
@@ -311,10 +343,10 @@ class Bridge[C: MqttClient]:
     async def _refresh(self) -> bool:
         """Read TaskNotes' Pomodoro status; return whether the State changed."""
         try:
-            status = await self._pomodoro.status()
+            status, rest = await self._pomodoro.read()
         except TaskNotesError:
             return False
-        return self._engine.apply(status, self._clock.now())
+        return self._engine.apply(status, self._clock.now(), rest)
 
     async def _publish_state(self) -> None:
         now = self._clock.now()
@@ -329,7 +361,7 @@ class Bridge[C: MqttClient]:
             state = self._engine.state(now, meeting=ref)
         elif self._engine.focusing:
             state = self._engine.state(now)
-        elif self._after is not None:
+        elif self._after is not None and not self._engine.resting:
             meeting, offer = self._after
             ref = MeetingRef(
                 meeting.title,

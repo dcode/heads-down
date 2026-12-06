@@ -21,6 +21,7 @@ DEFAULT_PORT = 8883
 DEFAULT_CLIENT_ID = "heads-down-bridge"
 DEFAULT_POLL_S = 5
 DEFAULT_WEBHOOK_PORT = 8765
+DEFAULT_BREAK_MINUTES = 5
 DEFAULT_MEETING_TAG = "meeting"
 DEFAULT_MEETING_MINUTES = 30
 DEFAULT_MEETING_LEAD_MINUTES = 5
@@ -99,6 +100,9 @@ class Config:
         heartbeat_s: Seconds between heartbeats.
         poll_s: Seconds between Pomodoro status polls.
         webhook_port: Local port TaskNotes webhooks are delivered to.
+        break_minutes: Length of the Break the Bridge starts when a Pomodoro completes, unless
+            TaskNotes reports its own Break.
+        allow_skip_break: Whether a `skip_break` Command is honored (and the display offers it).
         meeting_lead_minutes: How long before a Meeting the `meeting-soon` Mode starts.
     """
 
@@ -108,6 +112,8 @@ class Config:
     heartbeat_s: int
     poll_s: int = DEFAULT_POLL_S
     webhook_port: int = DEFAULT_WEBHOOK_PORT
+    break_minutes: int = DEFAULT_BREAK_MINUTES
+    allow_skip_break: bool = False
     meeting_lead_minutes: int = DEFAULT_MEETING_LEAD_MINUTES
 
 
@@ -137,6 +143,14 @@ def _positive(table: dict[str, Any], section: str, key: str, default: int) -> in
     value = table.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
         msg = f"{section}.{key} must be a positive integer"
+        raise ConfigError(msg)
+    return value
+
+
+def _flag(table: dict[str, Any], section: str, key: str, *, default: bool) -> bool:
+    value = table.get(key, default)
+    if not isinstance(value, bool):
+        msg = f"{section}.{key} must be true or false"
         raise ConfigError(msg)
     return value
 
@@ -214,6 +228,8 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
         heartbeat_s=_positive(bridge, "bridge", "heartbeat_s", HEARTBEAT_S),
         poll_s=_positive(bridge, "bridge", "poll_s", DEFAULT_POLL_S),
         webhook_port=_positive(bridge, "bridge", "webhook_port", DEFAULT_WEBHOOK_PORT),
+        break_minutes=_positive(bridge, "bridge", "break_minutes", DEFAULT_BREAK_MINUTES),
+        allow_skip_break=_flag(bridge, "bridge", "allow_skip_break", default=False),
         meeting_lead_minutes=_positive(
             bridge, "bridge", "meeting_lead_minutes", DEFAULT_MEETING_LEAD_MINUTES
         ),

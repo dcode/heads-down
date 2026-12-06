@@ -76,6 +76,13 @@ on a fake Bridge (`heads-down-sim-bridge`, `src/heads_down/sim_bridge.py`), carr
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
 the simulator through a small MQTT-to-HTTP relay; none exists yet.
 
+The simulator maps the poll onto the Link as follows: a 200 answer is a State and a heartbeat
+(`live`), 503 stands for the retained status topic saying `offline`, 204 is silence (no State or
+heartbeat, so `stale` after the 30 s timeout) and a failed request is the display's own broker
+connection being down. `ui.yaml` derives the Link, the corner indicator, the disconnected fallback
+and the Finished message from three reports (`link_broker`, `link_bridge_status`, `link_heard`) and
+sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQTT to those hooks.
+
 ### Behavior
 
 - **Break-in** happens a configurable time before a Meeting and never pauses a Pomodoro by itself.
@@ -91,8 +98,24 @@ the simulator through a small MQTT-to-HTTP relay; none exists yet.
   Pause, Resume and starting a Pomodoro are disabled until it is `live`, so the display and
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
-  session). TaskNotes has no completion endpoint, so on return the Bridge records the time itself
-  if TaskNotes has no Session for that interval.
+  session). TaskNotes has no completion endpoint, so it cannot be given a Session. On a Pomodoro's
+  "finished" message the Bridge (`reconcile.py`) lists TaskNotes' Sessions for the interval's
+  day(s) (`GET /api/pomodoro/sessions?date=`). A Session on the same Task that overlaps the
+  interval means it is covered and the message is ignored. Otherwise the Bridge appends a time
+  entry `{startTime, endTime, description}` (UTC, millisecond ISO) to the Task note's
+  `timeEntries` frontmatter, the list TaskNotes reads for tracked time. A round-trip YAML edit
+  (`ruamel.yaml`) keeps formatting, comments and the body, and the file is replaced atomically.
+  The entry's description starts with `heads-down:` and its start time is exact, so an entry
+  already present is found and not written again: duplicates are impossible across redelivery
+  and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
+  poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
+  missing, outside the vault or without a frontmatter mapping, are logged and dropped.
+- **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
+  down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
+  it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
+  first of today's Tasks other than the one just worked on. `skip_break` is honored only when
+  `allow_skip_break` is on (default off), and the State's `skip_break_allowed` tells the display
+  whether to show the button.
 - **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
   polls Pomodoro status every few seconds.
 
