@@ -4,13 +4,16 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from harness import FakeClock, FakeMqttClient, FakeTaskNotes, InMemoryBroker, Message, TempVault
 
 from heads_down.bridge import Bridge, Will
-from heads_down.config import Config, MqttConfig, TaskNotesConfig, VaultConfig
 from heads_down.contract import FINISHED_TOPIC, Finished, TimerKind
+
+if TYPE_CHECKING:
+    from heads_down.config import Config
 
 TASK = "Tasks/Write report.md"
 SESSIONS = ("GET", "/api/pomodoro/sessions")
@@ -30,24 +33,6 @@ Body line two.
 ENTRY = "startTime: '2026-01-05T08:00:00.000Z'"
 
 type MakeBridge = Callable[[], Bridge]
-
-
-@pytest.fixture
-def config(vault: TempVault, tmp_path: Path) -> Config:
-    return Config(
-        mqtt=MqttConfig(
-            host="broker.example.invalid",
-            port=8883,
-            username="bridge",
-            password="fake",  # noqa: S106 - fake test value
-            ca_file=tmp_path / "ca.pem",
-            client_id="bridge-under-test",
-            keepalive_s=15,
-        ),
-        tasknotes=TaskNotesConfig(url="http://127.0.0.1:8080", token="fake"),  # noqa: S106
-        vault=VaultConfig(path=vault.root),
-        heartbeat_s=10,
-    )
 
 
 @pytest.fixture

@@ -76,6 +76,10 @@ Ideas with enough shape to keep, not yet scheduled. Move an item to "Next up" wh
 ready to start, and record any design decision in DESIGN.md.
 
 - Home Assistant page, audio cues and voice control.
+- Split `bridge.py` into smaller modules.
+- Fold the fake Bridge's parallel fields (`_mode`, `_timer`, `_task`, `_meeting`) into one value.
+- Keep `_unsettled` and `_paused_task` across a Bridge restart; today they live in memory only.
+- Stop a Pomodoro that was paused before the Break-in window began, when its Meeting ends.
 
 ## Open questions
 

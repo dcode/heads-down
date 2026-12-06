@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,7 +11,6 @@ from harness import FakeClock, FakeMqttClient, FakeTaskNotes, InMemoryBroker, Me
 from harness.tasknotes import sign
 
 from heads_down.bridge import Bridge, Will
-from heads_down.config import Config, MqttConfig, TaskNotesConfig, VaultConfig
 from heads_down.contract import (
     COMMAND_TOPIC,
     STATE_TOPIC,
@@ -25,27 +23,10 @@ from heads_down.contract import (
 )
 
 if TYPE_CHECKING:
+    from heads_down.config import Config
     from heads_down.webhook import WebhookHandler
 
 TASK = "Tasks/Write report.md"
-
-
-@pytest.fixture
-def config(tmp_path: Path) -> Config:
-    return Config(
-        mqtt=MqttConfig(
-            host="broker.example.invalid",
-            port=8883,
-            username="bridge",
-            password="fake",  # noqa: S106 - fake test value
-            ca_file=tmp_path / "ca.pem",
-            client_id="bridge-under-test",
-            keepalive_s=15,
-        ),
-        tasknotes=TaskNotesConfig(url="http://127.0.0.1:8080", token="fake"),  # noqa: S106
-        vault=VaultConfig(path=tmp_path),
-        heartbeat_s=10,
-    )
 
 
 @pytest.fixture
@@ -139,7 +120,7 @@ async def start_running(
     return task
 
 
-async def test_pause_command_pauses_taskNotes_and_publishes_remaining_time(  # noqa: N802
+async def test_pause_command_pauses_tasknotes_and_publishes_remaining_time(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task = await start_running(bridge, clock, tasknotes, display)
@@ -159,7 +140,7 @@ async def test_pause_command_pauses_taskNotes_and_publishes_remaining_time(  # n
     task.cancel()
 
 
-async def test_resume_command_resumes_taskNotes_and_publishes_a_new_ends_at(  # noqa: N802
+async def test_resume_command_resumes_tasknotes_and_publishes_a_new_ends_at(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     tasknotes.stub("GET", "/api/pomodoro/status", paused(1200))
@@ -264,7 +245,7 @@ async def test_polling_does_not_republish_an_unchanged_pomodoro(
     task.cancel()
 
 
-async def test_polling_notices_the_pomodoro_ending_and_survives_taskNotes_errors(  # noqa: N802
+async def test_polling_notices_the_pomodoro_ending_and_survives_tasknotes_errors(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task = await start_running(bridge, clock, tasknotes, display)
@@ -325,7 +306,7 @@ async def test_an_earlier_registration_of_the_same_url_is_replaced(
     task.cancel()
 
 
-async def test_registration_is_retried_until_taskNotes_answers(  # noqa: N802
+async def test_registration_is_retried_until_tasknotes_answers(
     bridge: Bridge, clock: FakeClock, tasknotes: FakeTaskNotes, display: FakeMqttClient
 ) -> None:
     task = asyncio.create_task(bridge.run())

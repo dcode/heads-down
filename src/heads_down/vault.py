@@ -73,7 +73,7 @@ def _local(value: object) -> datetime | None:
 def _clock(value: object) -> str | None:
     if isinstance(value, str):
         try:
-            return datetime.strptime(value, "%H:%M").strftime("%H:%M")  # noqa: DTZ007
+            return datetime.strptime(value, "%H:%M").strftime("%H:%M")  # noqa: DTZ007 - a clock time has no zone
         except ValueError:
             return None
     return None

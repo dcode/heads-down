@@ -145,7 +145,7 @@ def _install(
     return 0
 
 
-def main(  # noqa: PLR0913
+def main(  # noqa: PLR0913 - injected collaborators keep this testable
     argv: Sequence[str],
     *,
     launchctl: Launchctl = run_launchctl,

@@ -39,7 +39,7 @@ class PomodoroStatus:
 
 @dataclass(frozen=True, slots=True)
 class BreakStatus:
-    """A Break session as TaskNotes reports it.
+    """A Break status as TaskNotes reports it.
 
     Attributes:
         duration_s: Planned length in seconds.
@@ -54,7 +54,7 @@ BREAK_TYPES = ("short-break", "long-break")
 
 
 def parse_break(data: object) -> BreakStatus | None:
-    """Read a status payload, returning None unless a Break session is in progress.
+    """Read a status payload, returning None unless a Break is in progress.
 
     Args:
         data: The `data` member of the status envelope.
