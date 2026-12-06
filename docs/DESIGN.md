@@ -103,6 +103,12 @@ the simulator through a small MQTT-to-HTTP relay; none exists yet.
   and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
   poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
   missing, outside the vault or without a frontmatter mapping, are logged and dropped.
+- **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
+  down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
+  it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
+  first of today's Tasks other than the one just worked on. `skip_break` is honored only when
+  `allow_skip_break` is on (default off), and the State's `skip_break_allowed` tells the display
+  whether to show the button.
 - **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
   polls Pomodoro status every few seconds.
 

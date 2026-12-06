@@ -31,6 +31,8 @@ Last updated: 2026-12-06.
 - [x] Meeting break-in: `meeting-soon` at the lead time, "Pause for meeting" and `not_now` (#9)
 - [x] Reconcile Pomodoros finished while the Bridge was away, as marked time entries (#11)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
+- [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
+      the display's Skip break button is wired, so #13's follow-up on it is done
 
 ## Confirm against the real thing
 
@@ -45,6 +47,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.
+- [ ] Break: TaskNotes' `short-break`/`long-break` session type and that `POST /api/pomodoro/stop`
+      ends a Break (used by `skip_break`): let a Pomodoro run out with the Bridge running.
 - [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
       list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
