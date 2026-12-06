@@ -56,6 +56,14 @@ Obsidian vault ──▶ Bridge ──MQTT──▶ display (ESP32-P4, 1024 × 6
   for the board and a desktop simulator
   ([ADR 0002](adr/0002-esphome-lvgl-over-openhasp.md)). Audio goes out through an I2S DAC.
 
+### The contract
+
+The State, Command and finished messages, their topics, QoS and retained rules and the Link timing
+defaults are specified in [CONTRACT.md](CONTRACT.md) and implemented in
+`src/heads_down/contract.py` with the standard library only (frozen dataclasses and hand-written
+validation, so no parsing library is added). A paused Pomodoro stays in the `focus` Mode with a
+paused timer, and `after-meeting` has a `dismiss` Command; the reasons are in CONTRACT.md.
+
 ### Behavior
 
 - **Break-in** happens a configurable time before a Meeting and never pauses a Pomodoro by itself.
@@ -100,6 +108,10 @@ the simulator and is never a project dependency.
 ## Testing Decisions
 
 - Automated tests run against in-process fakes. Nothing in the suite contacts a real service.
+- The harness in `tests/harness` provides an in-memory MQTT broker (retained messages, last wills,
+  persistent sessions), a fake clock, a fake TaskNotes API with stubbed responses, a signed webhook
+  sender and a temporary vault. Bridge tests publish and receive messages through it and assert on
+  what comes out, never on internals.
 - Branch coverage is held at 100%; a line that cannot be tested is excluded with `# pragma: no
   cover` and a reason.
 - What can only be verified by hand is listed in ROADMAP.md under "Confirm against the real thing",

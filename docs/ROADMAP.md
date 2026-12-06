@@ -13,7 +13,7 @@ Last updated: 2026-12-06.
   placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
   [DESIGN.md](DESIGN.md), the glossary and three ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** start the unblocked ticket, #3 (MQTT contract and test harness).
+- **Next action:** #4 (Bridge skeleton) and #13 (display speaks the contract), both unblocked by #3.
 
 ## Done
 
@@ -22,6 +22,7 @@ Last updated: 2026-12-06.
 - [x] Display UI: all eight LVGL pages at 1024 × 600 with sample data
 - [x] Desktop simulator and the `heads-down-sim` launcher
 - [x] Glossary, ADRs 0001–0003 and the design spec
+- [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 
 ## Confirm against the real thing
 
@@ -34,14 +35,13 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 ## Next up
 
-Tracked as sub-issues of #1, with native blocked-by edges. Start with #3; #5, #6, #7 and #12 can run
+Tracked as sub-issues of #1, with native blocked-by edges. Start with #4; #5, #6, #7 and #12 can run
 in parallel once #4 is done.
 
-1. #3 MQTT contract v1 and Bridge test harness
-2. #4 Bridge skeleton, then #5 idle Tasks, #6 idle agenda, #7 Focus, #12 run at login
-3. #8 Break, #9 Meeting break-in, #10 after-meeting, #11 reconcile finished Pomodoros
-4. #13 display speaks the contract, then #14 Link indicator and disconnected fallback
-5. #15 device config for the real board, then #16 I2S DAC and Music Assistant player
+1. #4 Bridge skeleton, then #5 idle Tasks, #6 idle agenda, #7 Focus, #12 run at login
+2. #8 Break, #9 Meeting break-in, #10 after-meeting, #11 reconcile finished Pomodoros
+3. #13 display speaks the contract, then #14 Link indicator and disconnected fallback
+4. #15 device config for the real board, then #16 I2S DAC and Music Assistant player
 
 ## Later
 
@@ -59,4 +59,3 @@ record the answer where it belongs (DESIGN.md or the code).
   with an end time?
 - What are the exact `response` values in Meeting notes? Only `declined` is confirmed.
 - How does the Bridge record a finished Pomodoro that TaskNotes has no Session for?
-- Does `after-meeting` need a dismiss Command, and what is the State shape while paused?
