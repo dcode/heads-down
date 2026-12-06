@@ -87,6 +87,10 @@ class PomodoroApi:
         """Start a Pomodoro on a Task."""
         await self._call("POST", "/api/pomodoro/start", {"taskId": task_id})
 
+    async def stop(self) -> None:
+        """Stop the Pomodoro; TaskNotes records the Session as interrupted."""
+        await self._call("POST", "/api/pomodoro/stop")
+
     async def pause(self) -> None:
         """Pause the running Pomodoro."""
         await self._call("POST", "/api/pomodoro/pause")

@@ -44,6 +44,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.
+- [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
+      `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
 
 ## Next up
 

@@ -15,6 +15,7 @@ import time
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
 from heads_down.contract import (
@@ -173,6 +174,10 @@ class Bridge[C: MqttClient]:
         self._engine = ModeEngine()
         self._meetings: tuple[datetime, date, list[Meeting]] | None = None
         self._breakin: Meeting | None = None
+        self._underway: Meeting | None = None
+        self._paused_task: str | None = None
+        self._stale_pause: str | None = None
+        self._after: tuple[Meeting, TaskRef | None] | None = None
         self._dismissed: set[tuple[str, datetime]] = set()
         self._listen = listen
         self._poll_interval = timedelta(seconds=config.poll_s)
@@ -228,6 +233,7 @@ class Bridge[C: MqttClient]:
             await self._ensure_webhook()
             await self._clock.sleep(self._config.poll_s)
             changed = await self._refresh()
+            changed = await self._advance_meetings() or changed
             if changed or self._upcoming(self._clock.now()) != self._breakin:
                 await self._publish_state()
 
@@ -285,9 +291,13 @@ class Bridge[C: MqttClient]:
             if (meeting := self._upcoming(self._clock.now())) is not None:
                 self._dismissed.add((meeting.title, meeting.start))
             return
+        if command.command is CommandName.DISMISS:
+            self._after = None
+            return
         try:
             if command.command is CommandName.START_POMODORO and not engine.focusing:
                 await self._pomodoro.start(command.task_id or "")
+                self._after = None
             elif command.command is CommandName.PAUSE and engine.focusing and not engine.paused:
                 await self._pomodoro.pause()
             elif command.command is CommandName.RESUME and engine.paused:
@@ -308,6 +318,7 @@ class Bridge[C: MqttClient]:
 
     async def _publish_state(self) -> None:
         now = self._clock.now()
+        await self._advance_meetings()
         self._breakin = meeting = self._upcoming(now)
         if meeting is not None:
             ref = MeetingRef(
@@ -318,6 +329,14 @@ class Bridge[C: MqttClient]:
             state = self._engine.state(now, meeting=ref)
         elif self._engine.focusing:
             state = self._engine.state(now)
+        elif self._after is not None:
+            meeting, offer = self._after
+            ref = MeetingRef(
+                meeting.title,
+                meeting.start.strftime(LOCAL_DATETIME),
+                meeting.end.strftime(LOCAL_DATETIME),
+            )
+            state = self._engine.state(now, after_meeting=ref, offer=offer)
         else:
             await self._refresh_tasks()
             agenda = self._vault.agenda(now.astimezone().date())
@@ -325,6 +344,69 @@ class Bridge[C: MqttClient]:
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
+
+    async def _advance_meetings(self) -> bool:
+        """Track the Meeting in progress and, when it ends, close out the Session paused for it.
+
+        A Pomodoro counts as paused for the Meeting when it is paused during the Meeting's window
+        (from the Break-in on) and was not already paused when the window opened. At the end only
+        that Pomodoro is stopped (TaskNotes records it as interrupted); a Pomodoro running
+        normally is left alone, as is everything for a Meeting that was cancelled or declined.
+
+        Returns:
+            Whether the State changed.
+        """
+        now = self._clock.now()
+        if (current := self._window(now)) is not None:
+            self._track_pause(current)
+            return False
+        meeting, self._underway = self._underway, None
+        if meeting is None:
+            return False
+        meeting = self._current(meeting)
+        task, self._paused_task, self._stale_pause = self._paused_task, None, None
+        if meeting is None or now < meeting.end.astimezone():
+            return False
+        engine = self._engine
+        if task is not None and engine.paused and engine.task_id == task:
+            try:
+                await self._pomodoro.stop()
+            except TaskNotesError as error:
+                log.warning("could not stop the Pomodoro paused for a Meeting: %s", error)
+                self._underway, self._paused_task = meeting, task
+                return False
+            await self._refresh()
+        if engine.focusing:
+            return True
+        offer = None if task is None else TaskRef(task, PurePosixPath(task).stem)
+        self._after = (meeting, offer)
+        return True
+
+    def _track_pause(self, meeting: Meeting) -> None:
+        if self._underway is None:
+            self._stale_pause = self._engine.task_id if self._engine.paused else None
+        self._underway = meeting
+        if not self._engine.paused:
+            self._stale_pause = None
+        elif self._engine.task_id != self._stale_pause:
+            self._paused_task = self._engine.task_id
+
+    def _window(self, now: datetime) -> Meeting | None:
+        """Return the Meeting between the start of its Break-in window and its end, if any."""
+        lead = timedelta(minutes=self._config.meeting_lead_minutes)
+        for meeting in self._todays_meetings(now):
+            if (
+                not meeting.skipped
+                and meeting.start.astimezone() - lead <= now < meeting.end.astimezone()
+            ):
+                return meeting
+        return None
+
+    def _current(self, meeting: Meeting) -> Meeting | None:
+        """Return the freshly read copy of a Meeting, or None if it is gone or skipped."""
+        key = (meeting.title, meeting.start)
+        meetings = self._todays_meetings(self._clock.now())
+        return next((m for m in meetings if (m.title, m.start) == key and not m.skipped), None)
 
     def _upcoming(self, now: datetime) -> Meeting | None:
         """Return the Meeting in its Break-in window: within the lead time before it starts.

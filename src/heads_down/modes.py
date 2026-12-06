@@ -35,6 +35,11 @@ class ModeEngine:
         """Whether the Pomodoro is paused."""
         return self._status is not None and self._status.paused
 
+    @property
+    def task_id(self) -> str | None:
+        """The Task of the Pomodoro in progress, if any."""
+        return None if self._status is None else self._status.task_id
+
     def apply(self, status: PomodoroStatus | None, now: datetime) -> bool:
         """Adopt the Pomodoro TaskNotes reports.
 
@@ -71,21 +76,29 @@ class ModeEngine:
             status.paused and status.remaining_s,
         )
 
-    def state(
+    def state(  # noqa: PLR0913 - one keyword per thing a Mode can show
         self,
         now: datetime,
         *,
         agenda: tuple[AgendaItem, ...] = (),
         tasks: tuple[TaskRef, ...] = (),
         meeting: MeetingRef | None = None,
+        after_meeting: MeetingRef | None = None,
+        offer: TaskRef | None = None,
     ) -> State:
         """Build the State for the current Mode.
 
         `agenda` and `tasks` are shown only when idle. A `meeting` (one in its Break-in window)
-        takes over: the Mode is `meeting-soon` and any Pomodoro is carried along unchanged.
+        takes over: the Mode is `meeting-soon` and any Pomodoro is carried along unchanged. With no
+        Pomodoro, an `after_meeting` (a Meeting that just ended) gives `after-meeting`, offering
+        `offer` as the Task to start again.
         """
         status = self._status
         if status is None:
+            if after_meeting is not None and meeting is None:
+                return State(
+                    mode=Mode.AFTER_MEETING, sent_at=now, meeting=after_meeting, task=offer
+                )
             if meeting is not None:
                 return State(mode=Mode.MEETING_SOON, sent_at=now, meeting=meeting)
             return State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=tasks)
