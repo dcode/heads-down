@@ -11,7 +11,3 @@ class HeadsDownError(Exception):
 
 class ConfigError(HeadsDownError):
     """The configuration is missing or invalid."""
-
-
-class TaskNotesError(HeadsDownError):
-    """TaskNotes could not be reached or refused a request."""

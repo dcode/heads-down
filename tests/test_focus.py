@@ -206,7 +206,9 @@ async def test_a_command_that_does_not_fit_the_mode_is_ignored_and_state_republi
 
     await send(display, clock, name, task_id)
 
-    assert [c for c in tasknotes.calls if c.method == "POST"] == []
+    assert [
+        c for c in tasknotes.calls if c.path.startswith("/api/pomodoro/") and c.method == "POST"
+    ] == []
     assert last_state(display).mode is before.mode
     task.cancel()
 

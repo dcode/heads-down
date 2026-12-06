@@ -143,3 +143,21 @@ def test_the_shipped_example_config_loads(tmp_path: Path, ca_file: Path) -> None
     path.write_text(text)
     config = load_config(path, FakeSecrets.full())
     assert config.mqtt.host == "broker.example.invalid"
+
+
+def test_vault_agenda_settings(tmp_path: Path, ca_file: Path) -> None:
+    defaults = load_config(write(tmp_path, GOOD, ca_file), FakeSecrets.full()).vault
+    assert (defaults.meeting_tag, defaults.default_meeting_minutes) == ("meeting", 30)
+    assert defaults.daily_note_path is None
+
+    text = (
+        GOOD + 'meeting_tag = "sync"\ndefault_meeting_minutes = 45\ndaily_note_path = "D/YYYY.md"\n'
+    )
+    vault = load_config(write(tmp_path, text, ca_file), FakeSecrets.full()).vault
+    assert (vault.meeting_tag, vault.default_meeting_minutes) == ("sync", 45)
+    assert vault.daily_note_path == "D/YYYY.md"
+
+
+def test_vault_agenda_settings_are_validated(tmp_path: Path, ca_file: Path) -> None:
+    with pytest.raises(ConfigError, match=r"vault\.meeting_tag"):
+        load_config(write(tmp_path, GOOD + 'meeting_tag = ""\n', ca_file), FakeSecrets.full())

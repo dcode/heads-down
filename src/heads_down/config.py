@@ -21,6 +21,8 @@ DEFAULT_PORT = 8883
 DEFAULT_CLIENT_ID = "heads-down-bridge"
 DEFAULT_POLL_S = 5
 DEFAULT_WEBHOOK_PORT = 8765
+DEFAULT_MEETING_TAG = "meeting"
+DEFAULT_MEETING_MINUTES = 30
 
 
 class SecretsProvider(Protocol):
@@ -73,9 +75,16 @@ class VaultConfig:
 
     Attributes:
         path: The vault's root directory.
+        meeting_tag: The tag that marks a note as a Meeting.
+        default_meeting_minutes: How long a Meeting with no `end` lasts.
+        daily_note_path: Where the daily note is, relative to the vault, with `YYYY`, `MM` and `DD`
+            standing for the date's parts. None means use Obsidian's Daily notes setting.
     """
 
     path: Path
+    meeting_tag: str = DEFAULT_MEETING_TAG
+    default_meeting_minutes: int = DEFAULT_MEETING_MINUTES
+    daily_note_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +122,12 @@ def _str(table: dict[str, Any], section: str, key: str) -> str:
         msg = f"{section}.{key} must be a non-empty string"
         raise ConfigError(msg)
     return value
+
+
+def _optional_str[D: str | None](
+    table: dict[str, Any], section: str, key: str, default: D
+) -> str | D:
+    return default if key not in table else _str(table, section, key)
 
 
 def _positive(table: dict[str, Any], section: str, key: str, default: int) -> int:
@@ -185,7 +200,14 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
             url=_str(tasknotes, "tasknotes", "url"),
             token=_secret(secrets, TASKNOTES_TOKEN_KEY),
         ),
-        vault=VaultConfig(path=_path(vault, "vault", "path")),
+        vault=VaultConfig(
+            path=_path(vault, "vault", "path"),
+            meeting_tag=_optional_str(vault, "vault", "meeting_tag", DEFAULT_MEETING_TAG),
+            default_meeting_minutes=_positive(
+                vault, "vault", "default_meeting_minutes", DEFAULT_MEETING_MINUTES
+            ),
+            daily_note_path=_optional_str(vault, "vault", "daily_note_path", None),
+        ),
         heartbeat_s=_positive(bridge, "bridge", "heartbeat_s", HEARTBEAT_S),
         poll_s=_positive(bridge, "bridge", "poll_s", DEFAULT_POLL_S),
         webhook_port=_positive(bridge, "bridge", "webhook_port", DEFAULT_WEBHOOK_PORT),

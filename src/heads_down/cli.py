@@ -8,18 +8,18 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from heads_down import agent
 from heads_down.bridge import Bridge, Clock, MqttClient, SystemClock, Will
 from heads_down.config import Config, SecretsProvider, load_config
 from heads_down.errors import ConfigError
 from heads_down.mqtt import build_client
 from heads_down.secrets import KeychainSecrets
-from heads_down.tasknotes_http import HttpTaskNotes
+from heads_down.tasknotes import HttpTaskNotesApi, TaskNotesApi
 from heads_down.webhook import listen_webhooks
 
 if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
-    from heads_down.pomodoro import TaskNotesApi
     from heads_down.webhook import WebhookHandler
 
 type ClientFactory[C: MqttClient] = Callable[[Will], C]
@@ -39,13 +39,17 @@ def _real_client_factory(config: Config) -> ClientFactory[MqttClient]:
     return factory
 
 
-async def serve[C: MqttClient](  # noqa: PLR0913 - the two keyword-only seams are for tests
+def _real_tasknotes(config: Config) -> TaskNotesApi:
+    return HttpTaskNotesApi(config.tasknotes)
+
+
+async def serve[C: MqttClient](  # noqa: PLR0913 - the listener seam is for tests
     path: Path,
     secrets: SecretsProvider,
     make_factory: Callable[[Config], ClientFactory[C]],
     clock: Clock,
+    make_tasknotes: Callable[[Config], TaskNotesApi] = _real_tasknotes,
     *,
-    tasknotes: TaskNotesApi | None = None,
     listen: Callable[[WebhookHandler], AbstractAsyncContextManager[None]] | None = None,
 ) -> None:
     """Load the config and run the Bridge until cancelled.
@@ -55,7 +59,7 @@ async def serve[C: MqttClient](  # noqa: PLR0913 - the two keyword-only seams ar
         secrets: Where secrets come from.
         make_factory: Builds the MQTT client factory from the loaded config.
         clock: The time source.
-        tasknotes: The TaskNotes client; defaults to the real one.
+        make_tasknotes: Builds the TaskNotes API from the loaded config.
         listen: Serves webhooks; defaults to a loopback HTTP listener on the configured port.
     """
     config = load_config(path, secrets)
@@ -63,7 +67,7 @@ async def serve[C: MqttClient](  # noqa: PLR0913 - the two keyword-only seams ar
         config,
         make_factory(config),
         clock,
-        tasknotes=tasknotes or HttpTaskNotes(config.tasknotes),
+        tasknotes=make_tasknotes(config),
         listen=listen
         or (lambda handler: listen_webhooks("127.0.0.1", config.webhook_port, handler)),
     )
@@ -79,14 +83,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         The process exit code: 0 after an interrupt, 2 for a configuration problem.
     """
-    parser = argparse.ArgumentParser(prog="heads-down", description="Run the heads-down Bridge.")
+    args_list = sys.argv[1:] if argv is None else list(argv)
+    if args_list and args_list[0] in agent.COMMANDS:
+        return agent.main(args_list)
+    parser = argparse.ArgumentParser(
+        prog="heads-down",
+        description="Run the heads-down Bridge. "
+        f"Other commands (macOS login agent): {', '.join(agent.COMMANDS)}.",
+    )
     parser.add_argument(
         "--config",
         type=Path,
         default=default_config_path(),
         help="path to the TOML config file (default: %(default)s)",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_list)
     try:
         asyncio.run(serve(args.config, KeychainSecrets(), _real_client_factory, SystemClock()))
     except ConfigError as error:

@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from contextlib import nullcontext
@@ -28,21 +29,25 @@ from heads_down.contract import (
     Command,
     CommandName,
     ContractError,
+    TaskRef,
     parse_command,
 )
-from heads_down.errors import TaskNotesError
 from heads_down.modes import ModeEngine
 from heads_down.pomodoro import WEBHOOK_EVENTS, PomodoroApi
+from heads_down.tasknotes import TaskNotesClient, TaskNotesError
+from heads_down.vault import VaultReader
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from heads_down.config import Config
-    from heads_down.pomodoro import TaskNotesApi
+    from heads_down.tasknotes import TaskNotesApi
     from heads_down.webhook import WebhookHandler
 
     type Listen = Callable[[WebhookHandler], AbstractAsyncContextManager[None]]
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +148,7 @@ class Bridge[C: MqttClient]:
         client_factory: Callable[[Will], C],
         clock: Clock,
         *,
-        tasknotes: TaskNotesApi,
+        tasknotes: TaskNotesApi | None = None,
         listen: Listen | None = None,
     ) -> None:
         """Create a Bridge.
@@ -153,12 +158,16 @@ class Bridge[C: MqttClient]:
             client_factory: Builds a client (persistent session, TLS, credentials) that registers
                 the given last will when it connects.
             clock: The time source.
-            tasknotes: The TaskNotes HTTP API client.
+            tasknotes: The TaskNotes API; without it the idle Task list stays empty and Pomodoro
+                Commands do nothing.
             listen: Serves webhook deliveries to the handler it is given while its context is open;
                 None means no listener.
         """
         self._config = config
         self._clock = clock
+        self._vault = VaultReader(config.vault)
+        self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
+        self._tasks: tuple[TaskRef, ...] = ()
         self._pomodoro = PomodoroApi(tasknotes)
         self._engine = ModeEngine()
         self._listen = listen
@@ -288,7 +297,22 @@ class Bridge[C: MqttClient]:
         return self._engine.apply(status, self._clock.now())
 
     async def _publish_state(self) -> None:
-        state = self._engine.state(self._clock.now())
+        now = self._clock.now()
+        if self._engine.focusing:
+            state = self._engine.state(now)
+        else:
+            await self._refresh_tasks()
+            agenda = self._vault.agenda(now.astimezone().date())
+            state = self._engine.state(now, agenda=agenda, tasks=self._tasks)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
+
+    async def _refresh_tasks(self) -> None:
+        """Re-query today's Tasks; on failure keep the previous list and log the reason."""
+        if self._tasknotes is None:
+            return
+        try:
+            self._tasks = await self._tasknotes.today_tasks(self._clock.now().astimezone().date())
+        except TaskNotesError as error:
+            log.warning("keeping the previous Task list: %s", error)

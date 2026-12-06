@@ -64,6 +64,18 @@ defaults are specified in [CONTRACT.md](CONTRACT.md) and implemented in
 validation, so no parsing library is added). A paused Pomodoro stays in the `focus` Mode with a
 paused timer, and `after-meeting` has a `dismiss` Command; the reasons are in CONTRACT.md.
 
+### Display transport in the simulator
+
+ESPHome's `host` platform does not support the `mqtt` component (checked against 2026.11.2:
+validation fails with "only available on bk72xx, esp32, esp8266, ln882x, rtl87xx"). The board
+uses MQTT, so the simulator uses the closest workable alternative: `http_request`, which does
+compile and run on `host`. `ui.yaml` is transport-agnostic. It hands every State JSON document to
+the script `apply_state` and sends every Command through a script `transmit_command` that the
+including config defines. `sim.yaml` polls `GET /state` every 500 ms and posts to `POST /command`
+on a fake Bridge (`heads-down-sim-bridge`, `src/heads_down/sim_bridge.py`), carrying the
+contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
+the simulator through a small MQTT-to-HTTP relay; none exists yet.
+
 ### Behavior
 
 - **Break-in** happens a configurable time before a Meeting and never pauses a Pomodoro by itself.
@@ -114,6 +126,10 @@ exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). Added so far:
   `heads-down`, entries `mqtt-password` and `tasknotes-token`). Its dependencies are pure Python
   (`jaraco.*`, `more-itertools`) and it uses the macOS Keychain through its own bindings, not a
   compiled extension in this project. Config code only sees a `SecretsProvider` protocol.
+- **`httpx`** is the async HTTP client for the TaskNotes API (`src/heads_down/tasknotes.py`). It is
+  pure Python (with `httpcore`, `h11`, `anyio`), async like the rest of the Bridge, and its mock
+  transport lets tests exercise the adapter with no network. Everything else goes through the small
+  `TaskNotesApi` protocol, so Bridge tests use the harness fake instead.
 
 ### Configuration
 
@@ -130,7 +146,10 @@ optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), 
 `Bridge` takes a config, a client factory and a clock. It connects, publishes `online` (retained)
 on `focus/desk/bridge` with the `offline` will registered, subscribes to Command and Finished at
 QoS 1, publishes an `idle` State, then every `heartbeat_s` publishes a heartbeat and a fresh `idle`
-State so `sent_at` shows the Bridge is alive. A clean stop publishes `offline` itself, because a
+State so `sent_at` shows the Bridge is alive. Each State build asks TaskNotes for open, unarchived
+Tasks whose due or scheduled date is today (local date), using the task query endpoint, and lists
+them in `tasks`; if TaskNotes fails, the previous list stays and a warning is logged. A clean stop
+publishes `offline` itself, because a
 clean disconnect discards the will. Later tickets replace the fixed `idle` State with the Mode
 engine's output. ESPHome runs through `uvx` for
 the simulator and is never a project dependency.
@@ -146,7 +165,7 @@ republished. Every `poll_s` the Bridge reads the status, which catches pauses ma
 `webhook.py` is a stdlib loopback HTTP listener; `Bridge.handle_webhook` verifies the HMAC-SHA256 of
 the raw body against a per-run random secret that the Bridge registers with TaskNotes (replacing an
 earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
-for a missing or wrong signature. `tasknotes_http.py` is the stdlib API client.
+for a missing or wrong signature.
 
 ## Testing Decisions
 

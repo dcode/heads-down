@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from heads_down.contract import Mode, State, TaskRef, Timer, TimerKind, TimerStatus
 
 if TYPE_CHECKING:
+    from heads_down.contract import AgendaItem
     from heads_down.pomodoro import PomodoroStatus
 
 ENDS_AT_JITTER_S = 2
@@ -70,11 +71,17 @@ class ModeEngine:
             status.paused and status.remaining_s,
         )
 
-    def state(self, now: datetime) -> State:
-        """Build the State for the current Mode."""
+    def state(
+        self,
+        now: datetime,
+        *,
+        agenda: tuple[AgendaItem, ...] = (),
+        tasks: tuple[TaskRef, ...] = (),
+    ) -> State:
+        """Build the State for the current Mode; `agenda` and `tasks` are shown only when idle."""
         status = self._status
         if status is None:
-            return State(mode=Mode.IDLE, sent_at=now)
+            return State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=tasks)
         timer = Timer(
             TimerKind.POMODORO,
             TimerStatus.PAUSED if status.paused else TimerStatus.RUNNING,

@@ -46,14 +46,39 @@ showing, so that pill exists only in `sim.yaml`.
 | `page_now_playing` | Music Assistant player: art, track, transport, volume | Idle (swipe page 3) |
 | `page_meeting_soon` | Meeting title and countdown; Pause for meeting / Not now | 5 min before a meeting |
 | `page_after` | "Start a new Pomodoro on …?" | A meeting's end time passes |
-| `page_disconnected` | Bridge offline | Bridge offline; also the boot page |
+| `page_disconnected` | Bridge offline | The `disconnected` Mode |
+
+## Drive it with the fake Bridge
+
+ESPHome's `host` platform has no `mqtt` component, so the simulator talks to a fake Bridge over
+local HTTP instead, carrying the contract's State and Command JSON unchanged (see
+[DESIGN.md](../docs/DESIGN.md)). In one terminal:
+
+```sh
+uv run heads-down-sim-bridge                # serves 127.0.0.1:8765, starts idle
+uv run heads-down-sim-bridge --mode focus   # or start in any Mode
+```
+
+Then run `uv run heads-down-sim` in another. Type `mode meeting-soon` (any Mode name) in the
+bridge terminal to force a Mode. Taps send Commands to the bridge, which moves through the Modes
+like the real one: tap a task to start a Pomodoro, then Pause, Resume; a Pomodoro runs into a Break
+and then idle. Each Command it receives is printed.
+
+The UI follows the State's Mode, counts down locally from `ends_at`, and sends `start_pomodoro`,
+`pause`, `resume` and `dismiss` (from the after-meeting "No, show agenda"). Two buttons send nothing
+because the contract has no Command for them yet: "Skip break" (hidden) and "Not now" (it only
+hides the Page locally).
+
+To drive it from your own script, serve the same two routes: `GET /state` returns a State and
+`POST /command` accepts a Command.
 
 ## Current state
 
-- All eight pages are built from the mockups, with sample data.
-- A local countdown stands in for the bridge: Pause/Resume, tapping a task,
-  Skip break and the meeting buttons all work. MQTT replaces this next.
-- Widgets the bridge will update have ids (`lbl_task`, `lbl_time`,
-  `agenda_slot1`–`5`, `lbl_meeting_countdown`, `lbl_np_title`, and so on).
+- All eight pages render real State and send Commands in the simulator.
+- `ui.yaml` expects the including config to define the script `transmit_command` and to call the
+  script `apply_state` with each State JSON document. `device.yaml` will do both over MQTT.
+- The Link indicator and the disconnected fallback are not built yet; the boot page is still the
+  focus page until they are.
+- The agenda renders at most five entries; the now-playing page is still sample data.
 - Fonts come from Google Fonts at build time: Roboto Condensed for text,
   Material Icons for glyphs.

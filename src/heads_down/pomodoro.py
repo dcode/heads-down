@@ -6,22 +6,15 @@ up the same way as one made on the display).
 """
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
-from heads_down.errors import TaskNotesError
+from heads_down.tasknotes import TaskNotesError
+
+if TYPE_CHECKING:
+    from heads_down.tasknotes import TaskNotesApi
 
 WEBHOOKS_PATH = "/api/webhooks"
 WEBHOOK_EVENTS = ("pomodoro.started", "pomodoro.completed", "pomodoro.interrupted")
-
-
-class TaskNotesApi(Protocol):
-    """The slice of the TaskNotes HTTP API client the Bridge uses."""
-
-    async def request(
-        self, method: str, path: str, body: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """Send a request and return the JSON envelope, `{"success": false, ...}` on failure."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,11 +69,14 @@ def parse_status(data: object) -> PomodoroStatus | None:
 class PomodoroApi:
     """Start, pause, resume and read the Pomodoro, and register webhooks."""
 
-    def __init__(self, api: TaskNotesApi) -> None:
-        """Wrap a TaskNotes client."""
+    def __init__(self, api: TaskNotesApi | None) -> None:
+        """Wrap a TaskNotes client; with None every call fails as if TaskNotes were unreachable."""
         self._api = api
 
     async def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:  # noqa: ANN401 - JSON
+        if self._api is None:
+            msg = "TaskNotes is not configured"
+            raise TaskNotesError(msg)
         envelope = await self._api.request(method, path, body)
         if not envelope.get("success"):
             msg = f"TaskNotes {method} {path} failed: {envelope.get('error', 'unknown error')}"

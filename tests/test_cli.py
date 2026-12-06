@@ -12,6 +12,7 @@ from heads_down import cli
 from heads_down.bridge import SystemClock, Will
 from heads_down.config import Config, MqttConfig, load_config
 from heads_down.contract import BRIDGE_ONLINE, BRIDGE_TOPIC
+from heads_down.tasknotes import HttpTaskNotesApi
 
 if TYPE_CHECKING:
     from heads_down.webhook import WebhookHandler
@@ -53,10 +54,7 @@ def test_default_config_path_falls_back_to_dot_config(
 
 
 async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
-    config_file: Path,
-    broker: InMemoryBroker,
-    clock: FakeClock,
-    tasknotes: FakeTaskNotes,
+    config_file: Path, broker: InMemoryBroker, clock: FakeClock, tasknotes: FakeTaskNotes
 ) -> None:
     @asynccontextmanager
     async def listen(handler: WebhookHandler) -> AsyncGenerator[None]:
@@ -75,12 +73,18 @@ async def test_serve_connects_with_the_keychain_secrets_and_publishes_online(
 
     task = asyncio.create_task(
         cli.serve(
-            config_file, FakeSecrets.full(), make_factory, clock, tasknotes=tasknotes, listen=listen
+            config_file,
+            FakeSecrets.full(),
+            make_factory,
+            clock,
+            lambda _: tasknotes,
+            listen=listen,
         )
     )
     for _ in range(5):
         await asyncio.sleep(0)
     assert broker.retained[BRIDGE_TOPIC.name].payload == BRIDGE_ONLINE.encode()
+    assert tasknotes.calls_to("POST", "/api/tasks/query")
     assert built[0].mqtt.password == "fake-mqtt-password"  # noqa: S105
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -128,3 +132,8 @@ def test_real_client_factory_builds_a_tls_client(
     factory = cli._real_client_factory(config)  # noqa: SLF001 - wiring under test
     assert factory(Will("t", "offline", 1, retain=True)) == "client"
     assert built == [("broker.example.invalid", "offline")]
+
+
+def test_real_tasknotes_uses_the_configured_url_and_token(config_file: Path) -> None:
+    config = load_config(config_file, FakeSecrets.full())
+    assert isinstance(cli._real_tasknotes(config), HttpTaskNotesApi)  # noqa: SLF001
