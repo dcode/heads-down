@@ -45,6 +45,9 @@ vault and publishes state over MQTT. See `README.md` and `display/README.md`.
 
 - Add dependencies with `uv add` / `uv add --dev`; never edit `uv.lock` by hand.
 
+- Versioning: bump the minor version (`hatch version minor`) when an independent, working feature
+  is completed, then tag `v<version>` on that commit.
+
 - Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `build:`,
   `ci:`). American English.
 

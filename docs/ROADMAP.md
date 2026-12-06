@@ -7,7 +7,8 @@ Last updated: 2026-12-06.
 
 ## Where things stand
 
-- **Version:** 0.1.0, not yet tagged.
+- **Version:** 0.1.0, tagged `v0.1.0`. The minor version is bumped when an independent, working
+  feature is completed.
 - **State:** the display UI runs in a desktop simulator with sample data; the Bridge is a
   placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
   [DESIGN.md](DESIGN.md), the glossary and three ADRs.
