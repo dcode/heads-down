@@ -29,12 +29,15 @@ from heads_down.contract import (
     Command,
     CommandName,
     ContractError,
+    Finished,
     MeetingRef,
     TaskRef,
     parse_command,
+    parse_finished,
 )
 from heads_down.modes import ModeEngine
 from heads_down.pomodoro import WEBHOOK_EVENTS, PomodoroApi
+from heads_down.reconcile import Reconciler
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
 from heads_down.vault import LOCAL_DATETIME, Meeting, VaultReader
 
@@ -174,6 +177,8 @@ class Bridge[C: MqttClient]:
         self._meetings: tuple[datetime, date, list[Meeting]] | None = None
         self._breakin: Meeting | None = None
         self._dismissed: set[tuple[str, datetime]] = set()
+        self._reconciler = Reconciler(config.vault.path, self._pomodoro)
+        self._unsettled: list[Finished] = []
         self._listen = listen
         self._poll_interval = timedelta(seconds=config.poll_s)
         self._webhook_secret = secrets.token_hex(32)
@@ -227,6 +232,7 @@ class Bridge[C: MqttClient]:
         while True:
             await self._ensure_webhook()
             await self._clock.sleep(self._config.poll_s)
+            await self._settle_finished()
             changed = await self._refresh()
             if changed or self._upcoming(self._clock.now()) != self._breakin:
                 await self._publish_state()
@@ -267,6 +273,23 @@ class Bridge[C: MqttClient]:
         async for message in self.client.messages():
             if message.topic == COMMAND_TOPIC.name:
                 await self._on_command(message.payload)
+            else:  # the only other subscription is FINISHED_TOPIC
+                await self._on_finished(message.payload)
+
+    async def _on_finished(self, payload: bytes) -> None:
+        """Queue a finished interval and try to settle it (see `Reconciler`)."""
+        try:
+            finished = parse_finished(payload)
+        except ContractError:
+            return
+        if finished not in self._unsettled:
+            self._unsettled.append(finished)
+        await self._settle_finished()
+
+    async def _settle_finished(self) -> None:
+        """Settle queued intervals; any TaskNotes could not be asked about wait for the next try."""
+        outcomes = [(item, await self._reconciler.settle(item)) for item in self._unsettled]
+        self._unsettled = [item for item, settled in outcomes if not settled]
 
     async def _on_command(self, payload: bytes) -> None:
         try:

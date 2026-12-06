@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from heads_down.tasknotes import TaskNotesError
 
 if TYPE_CHECKING:
+    from datetime import date
+
     from heads_down.tasknotes import TaskNotesApi
 
 WEBHOOKS_PATH = "/api/webhooks"
@@ -98,6 +100,10 @@ class PomodoroApi:
     async def status(self) -> PomodoroStatus | None:
         """Return the Pomodoro in progress, or None."""
         return parse_status(await self._call("GET", "/api/pomodoro/status"))
+
+    async def sessions(self, day: date) -> object:
+        """Return TaskNotes' Pomodoro Sessions for a day, as the API reports them."""
+        return await self._call("GET", f"/api/pomodoro/sessions?date={day.isoformat()}")
 
     async def register_webhook(self, url: str, secret: str) -> None:
         """Register `url` for Pomodoro events, replacing an earlier registration of the same URL."""
