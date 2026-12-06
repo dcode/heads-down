@@ -27,6 +27,7 @@ class FakeTaskNotes:
     def __init__(self) -> None:
         self.calls: list[Call] = []
         self._stubs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._effects: dict[tuple[str, str], Callable[[], None]] = {}
 
     def stub(self, method: str, path: str, *responses: dict[str, Any]) -> None:
         """Queue responses for a route; each is the full JSON envelope."""
@@ -36,12 +37,18 @@ class FakeTaskNotes:
         """Stub a success envelope `{"success": true, "data": data}`."""
         self.stub(method, path, {"success": True, "data": {} if data is None else data})
 
+    def on_call(self, method: str, path: str, effect: Callable[[], None]) -> None:
+        """Run `effect` whenever the route is called, e.g. to change what status then reports."""
+        self._effects[(method.upper(), path)] = effect
+
     async def request(
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Record the call and return the next stubbed envelope."""
         key = (method.upper(), path.split("?", maxsplit=1)[0])
         self.calls.append(Call(key[0], path, body))
+        if (effect := self._effects.get(key)) is not None:
+            effect()
         queue = self._stubs.get(key)
         if not queue:
             return {"success": False, "error": f"no stub for {key[0]} {path}"}

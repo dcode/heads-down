@@ -57,6 +57,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
       list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
+- [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
+      `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
 
 ## Next up
 

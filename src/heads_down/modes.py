@@ -58,6 +58,11 @@ class ModeEngine:
         return self._rest is not None
 
     @property
+    def task_id(self) -> str | None:
+        """The Task of the Pomodoro in progress, if any."""
+        return None if self._status is None else self._status.task_id
+
+    @property
     def can_skip_break(self) -> bool:
         """Whether a `skip_break` Command would be honored right now."""
         return self._allow_skip_break and self._rest is not None
@@ -132,19 +137,23 @@ class ModeEngine:
             rest,
         )
 
-    def state(
+    def state(  # noqa: PLR0913 - one keyword per thing a Mode can show
         self,
         now: datetime,
         *,
         agenda: tuple[AgendaItem, ...] = (),
         tasks: tuple[TaskRef, ...] = (),
         meeting: MeetingRef | None = None,
+        after_meeting: MeetingRef | None = None,
+        offer: TaskRef | None = None,
     ) -> State:
         """Build the State for the current Mode.
 
         `agenda` and `tasks` are shown only when idle; in a Break the first Task other than the one
         just worked on is offered as the next one. A `meeting` (one in its Break-in window) takes
         over: the Mode is `meeting-soon` and any Pomodoro is carried along unchanged.
+        With no Pomodoro, an `after_meeting` (a Meeting that just ended) gives `after-meeting`,
+        offering `offer` as the Task to start again.
         """
         status = self._status
         rest = self._rest
@@ -161,6 +170,10 @@ class ModeEngine:
                 skip_break_allowed=self._allow_skip_break,
             )
         if status is None:
+            if after_meeting is not None and meeting is None:
+                return State(
+                    mode=Mode.AFTER_MEETING, sent_at=now, meeting=after_meeting, task=offer
+                )
             if meeting is not None:
                 return State(mode=Mode.MEETING_SOON, sent_at=now, meeting=meeting)
             return State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=tasks)
