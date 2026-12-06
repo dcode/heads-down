@@ -12,7 +12,7 @@ Last updated: 2026-12-06.
   placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
   [DESIGN.md](DESIGN.md), the glossary and three ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** break issue #1 into implementation tickets (see "Next up").
+- **Next action:** start the unblocked ticket, #3 (MQTT contract and test harness).
 
 ## Done
 
@@ -33,15 +33,14 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 ## Next up
 
-Rough order. Each item is one pull request or one focused commit. These become sub-issues of #1.
+Tracked as sub-issues of #1, with native blocked-by edges. Start with #3; #5, #6, #7 and #12 can run
+in parallel once #4 is done.
 
-1. MQTT contract v1 (State, Command, finished message) and the Bridge test harness.
-2. Bridge skeleton: config, keychain secrets, TLS MQTT, retained status, heartbeat.
-3. Idle: today's Tasks, then Meetings and Time blocks from the vault.
-4. Focus, then Break, then Meeting break-in, then after-meeting.
-5. Finished-message reconciliation and the run-at-login agent.
-6. Display speaks the contract, then the Link indicator and `disconnected` fallback.
-7. `device.yaml` for the real board, then the I2S DAC and Sendspin player.
+1. #3 MQTT contract v1 and Bridge test harness
+2. #4 Bridge skeleton, then #5 idle Tasks, #6 idle agenda, #7 Focus, #12 run at login
+3. #8 Break, #9 Meeting break-in, #10 after-meeting, #11 reconcile finished Pomodoros
+4. #13 display speaks the contract, then #14 Link indicator and disconnected fallback
+5. #15 device config for the real board, then #16 I2S DAC and Music Assistant player
 
 ## Later
 
