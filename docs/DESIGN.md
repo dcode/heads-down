@@ -114,6 +114,10 @@ exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). Added so far:
   `heads-down`, entries `mqtt-password` and `tasknotes-token`). Its dependencies are pure Python
   (`jaraco.*`, `more-itertools`) and it uses the macOS Keychain through its own bindings, not a
   compiled extension in this project. Config code only sees a `SecretsProvider` protocol.
+- **`httpx`** is the async HTTP client for the TaskNotes API (`src/heads_down/tasknotes.py`). It is
+  pure Python (with `httpcore`, `h11`, `anyio`), async like the rest of the Bridge, and its mock
+  transport lets tests exercise the adapter with no network. Everything else goes through the small
+  `TaskNotesApi` protocol, so Bridge tests use the harness fake instead.
 
 ### Configuration
 
@@ -130,7 +134,10 @@ optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), 
 `Bridge` takes a config, a client factory and a clock. It connects, publishes `online` (retained)
 on `focus/desk/bridge` with the `offline` will registered, subscribes to Command and Finished at
 QoS 1, publishes an `idle` State, then every `heartbeat_s` publishes a heartbeat and a fresh `idle`
-State so `sent_at` shows the Bridge is alive. A clean stop publishes `offline` itself, because a
+State so `sent_at` shows the Bridge is alive. Each State build asks TaskNotes for open, unarchived
+Tasks whose due or scheduled date is today (local date), using the task query endpoint, and lists
+them in `tasks`; if TaskNotes fails, the previous list stays and a warning is logged. A clean stop
+publishes `offline` itself, because a
 clean disconnect discards the will. Later tickets replace the fixed `idle` State with the Mode
 engine's output. ESPHome runs through `uvx` for
 the simulator and is never a project dependency.
