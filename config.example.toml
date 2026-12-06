@@ -23,3 +23,4 @@ path = "~/Documents/vault"
 # webhook_port = 8765             # optional, local port TaskNotes webhooks are sent to
 # break_minutes = 5               # optional, length of the Break after a Pomodoro completes
 # allow_skip_break = false        # optional, let the display's Skip break button end a Break early
+# meeting_lead_minutes = 5        # optional, how long before a Meeting it breaks in

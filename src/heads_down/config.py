@@ -24,6 +24,7 @@ DEFAULT_WEBHOOK_PORT = 8765
 DEFAULT_BREAK_MINUTES = 5
 DEFAULT_MEETING_TAG = "meeting"
 DEFAULT_MEETING_MINUTES = 30
+DEFAULT_MEETING_LEAD_MINUTES = 5
 
 
 class SecretsProvider(Protocol):
@@ -102,6 +103,7 @@ class Config:
         break_minutes: Length of the Break the Bridge starts when a Pomodoro completes, unless
             TaskNotes reports its own Break.
         allow_skip_break: Whether a `skip_break` Command is honored (and the display offers it).
+        meeting_lead_minutes: How long before a Meeting the `meeting-soon` Mode starts.
     """
 
     mqtt: MqttConfig
@@ -112,6 +114,7 @@ class Config:
     webhook_port: int = DEFAULT_WEBHOOK_PORT
     break_minutes: int = DEFAULT_BREAK_MINUTES
     allow_skip_break: bool = False
+    meeting_lead_minutes: int = DEFAULT_MEETING_LEAD_MINUTES
 
 
 def _table(data: dict[str, Any], name: str) -> dict[str, Any]:
@@ -227,4 +230,7 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
         webhook_port=_positive(bridge, "bridge", "webhook_port", DEFAULT_WEBHOOK_PORT),
         break_minutes=_positive(bridge, "bridge", "break_minutes", DEFAULT_BREAK_MINUTES),
         allow_skip_break=_flag(bridge, "bridge", "allow_skip_break", default=False),
+        meeting_lead_minutes=_positive(
+            bridge, "bridge", "meeting_lead_minutes", DEFAULT_MEETING_LEAD_MINUTES
+        ),
     )

@@ -91,8 +91,18 @@ the simulator through a small MQTT-to-HTTP relay; none exists yet.
   Pause, Resume and starting a Pomodoro are disabled until it is `live`, so the display and
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
-  session). TaskNotes has no completion endpoint, so on return the Bridge records the time itself
-  if TaskNotes has no Session for that interval.
+  session). TaskNotes has no completion endpoint, so it cannot be given a Session. On a Pomodoro's
+  "finished" message the Bridge (`reconcile.py`) lists TaskNotes' Sessions for the interval's
+  day(s) (`GET /api/pomodoro/sessions?date=`). A Session on the same Task that overlaps the
+  interval means it is covered and the message is ignored. Otherwise the Bridge appends a time
+  entry `{startTime, endTime, description}` (UTC, millisecond ISO) to the Task note's
+  `timeEntries` frontmatter, the list TaskNotes reads for tracked time. A round-trip YAML edit
+  (`ruamel.yaml`) keeps formatting, comments and the body, and the file is replaced atomically.
+  The entry's description starts with `heads-down:` and its start time is exact, so an entry
+  already present is found and not written again: duplicates are impossible across redelivery
+  and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
+  poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
+  missing, outside the vault or without a frontmatter mapping, are logged and dropped.
 - **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
   down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
   it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
@@ -145,7 +155,7 @@ the repository; `config.toml` is git-ignored and `config.example.toml` holds pla
 are never in the file. A missing setting or keychain entry stops the Bridge with a message that
 names it (never its value) and exit code 2. Sections: `[mqtt]` (host, username, `ca_file`,
 optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), optional `[bridge]`
-(`heartbeat_s`).
+(`heartbeat_s`, `poll_s`, `webhook_port`, `meeting_lead_minutes`).
 
 ### Bridge skeleton
 

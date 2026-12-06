@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from heads_down.contract import Mode, State, TaskRef, Timer, TimerKind, TimerStatus
+from heads_down.contract import MeetingRef, Mode, State, TaskRef, Timer, TimerKind, TimerStatus
 
 if TYPE_CHECKING:
     from heads_down.contract import AgendaItem
@@ -138,15 +138,17 @@ class ModeEngine:
         *,
         agenda: tuple[AgendaItem, ...] = (),
         tasks: tuple[TaskRef, ...] = (),
+        meeting: MeetingRef | None = None,
     ) -> State:
         """Build the State for the current Mode.
 
         `agenda` and `tasks` are shown only when idle; in a Break the first Task other than the one
-        just worked on is offered as the next one.
+        just worked on is offered as the next one. A `meeting` (one in its Break-in window) takes
+        over: the Mode is `meeting-soon` and any Pomodoro is carried along unchanged.
         """
         status = self._status
         rest = self._rest
-        if status is None and rest is not None and now < rest.ends_at:
+        if status is None and meeting is None and rest is not None and now < rest.ends_at:
             timer = Timer(
                 TimerKind.BREAK, TimerStatus.RUNNING, rest.duration_s, ends_at=rest.ends_at
             )
@@ -159,6 +161,8 @@ class ModeEngine:
                 skip_break_allowed=self._allow_skip_break,
             )
         if status is None:
+            if meeting is not None:
+                return State(mode=Mode.MEETING_SOON, sent_at=now, meeting=meeting)
             return State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=tasks)
         timer = Timer(
             TimerKind.POMODORO,
@@ -167,5 +171,6 @@ class ModeEngine:
             ends_at=self._ends_at,
             remaining_s=status.remaining_s if status.paused else None,
         )
-        title = PurePosixPath(status.task_id).stem
-        return State(mode=Mode.FOCUS, sent_at=now, timer=timer, task=TaskRef(status.task_id, title))
+        task = TaskRef(status.task_id, PurePosixPath(status.task_id).stem)
+        mode = Mode.FOCUS if meeting is None else Mode.MEETING_SOON
+        return State(mode=mode, sent_at=now, timer=timer, task=task, meeting=meeting)

@@ -1318,16 +1318,8 @@ lvgl:
             styles: st_ghost_button
             widgets:
               - label: { align: CENTER, text: "Not now", text_font: f_button, text_color: "${ink}" }
-            # No Command: the contract has none for dismissing a Break-in, so this only hides the
-            # Page. The next Mode change brings the right Page back.
             on_click:
-              - if:
-                  condition:
-                    lambda: 'return id(st_has_timer);'
-                  then:
-                    - lvgl.page.show: page_focus
-                  else:
-                    - lvgl.page.show: page_agenda
+              - script.execute: { id: send_command, name: not_now, task_id: "" }
 
     # ================================================================ 7 After meeting
     - id: page_after

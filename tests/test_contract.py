@@ -202,6 +202,7 @@ COMMANDS = {
     "resume": Command(CommandName.RESUME, T0),
     "dismiss": Command(CommandName.DISMISS, T0),
     "skip_break": Command(CommandName.SKIP_BREAK, T0),
+    "not_now": Command(CommandName.NOT_NOW, T0),
     "start_pomodoro": Command(CommandName.START_POMODORO, T0, task_id=TASK.id),
 }
 

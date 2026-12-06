@@ -14,7 +14,7 @@ import secrets
 import time
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from heads_down.contract import (
@@ -29,13 +29,17 @@ from heads_down.contract import (
     Command,
     CommandName,
     ContractError,
+    Finished,
+    MeetingRef,
     TaskRef,
     parse_command,
+    parse_finished,
 )
 from heads_down.modes import ModeEngine
 from heads_down.pomodoro import COMPLETED_EVENT, WEBHOOK_EVENTS, PomodoroApi
+from heads_down.reconcile import Reconciler
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
-from heads_down.vault import VaultReader
+from heads_down.vault import LOCAL_DATETIME, Meeting, VaultReader
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -170,7 +174,13 @@ class Bridge[C: MqttClient]:
         self._tasks: tuple[TaskRef, ...] = ()
         self._pomodoro = PomodoroApi(tasknotes)
         self._engine = ModeEngine(allow_skip_break=config.allow_skip_break)
+        self._meetings: tuple[datetime, date, list[Meeting]] | None = None
+        self._breakin: Meeting | None = None
+        self._dismissed: set[tuple[str, datetime]] = set()
+        self._reconciler = Reconciler(config.vault.path, self._pomodoro)
+        self._unsettled: list[Finished] = []
         self._listen = listen
+        self._poll_interval = timedelta(seconds=config.poll_s)
         self._webhook_secret = secrets.token_hex(32)
         self._registered = False
         self.webhook_url = f"http://127.0.0.1:{config.webhook_port}/webhook"
@@ -222,7 +232,9 @@ class Bridge[C: MqttClient]:
         while True:
             await self._ensure_webhook()
             await self._clock.sleep(self._config.poll_s)
-            if await self._refresh():
+            await self._settle_finished()
+            changed = await self._refresh()
+            if changed or self._upcoming(self._clock.now()) != self._breakin:
                 await self._publish_state()
 
     async def _ensure_webhook(self) -> None:
@@ -266,6 +278,23 @@ class Bridge[C: MqttClient]:
         async for message in self.client.messages():
             if message.topic == COMMAND_TOPIC.name:
                 await self._on_command(message.payload)
+            else:  # the only other subscription is FINISHED_TOPIC
+                await self._on_finished(message.payload)
+
+    async def _on_finished(self, payload: bytes) -> None:
+        """Queue a finished interval and try to settle it (see `Reconciler`)."""
+        try:
+            finished = parse_finished(payload)
+        except ContractError:
+            return
+        if finished not in self._unsettled:
+            self._unsettled.append(finished)
+        await self._settle_finished()
+
+    async def _settle_finished(self) -> None:
+        """Settle queued intervals; any TaskNotes could not be asked about wait for the next try."""
+        outcomes = [(item, await self._reconciler.settle(item)) for item in self._unsettled]
+        self._unsettled = [item for item, settled in outcomes if not settled]
 
     async def _on_command(self, payload: bytes) -> None:
         try:
@@ -280,6 +309,10 @@ class Bridge[C: MqttClient]:
     async def _run(self, command: Command) -> None:
         """Send a Command that fits the current Mode to TaskNotes, then adopt the result."""
         engine = self._engine
+        if command.command is CommandName.NOT_NOW:
+            if (meeting := self._upcoming(self._clock.now())) is not None:
+                self._dismissed.add((meeting.title, meeting.start))
+            return
         try:
             if command.command is CommandName.START_POMODORO and not engine.focusing:
                 await self._pomodoro.start(command.task_id or "")
@@ -307,7 +340,15 @@ class Bridge[C: MqttClient]:
 
     async def _publish_state(self) -> None:
         now = self._clock.now()
-        if self._engine.focusing:
+        self._breakin = meeting = self._upcoming(now)
+        if meeting is not None:
+            ref = MeetingRef(
+                meeting.title,
+                meeting.start.strftime(LOCAL_DATETIME),
+                meeting.end.strftime(LOCAL_DATETIME),
+            )
+            state = self._engine.state(now, meeting=ref)
+        elif self._engine.focusing:
             state = self._engine.state(now)
         else:
             await self._refresh_tasks()
@@ -316,6 +357,31 @@ class Bridge[C: MqttClient]:
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
+
+    def _upcoming(self, now: datetime) -> Meeting | None:
+        """Return the Meeting in its Break-in window: within the lead time before it starts.
+
+        Cancelled, declined and dismissed ("Not now") Meetings never qualify.
+        """
+        lead = timedelta(minutes=self._config.meeting_lead_minutes)
+        for meeting in self._todays_meetings(now):
+            start = meeting.start.astimezone()
+            if (
+                not meeting.skipped
+                and start - lead <= now < start
+                and (meeting.title, meeting.start) not in self._dismissed
+            ):
+                return meeting
+        return None
+
+    def _todays_meetings(self, now: datetime) -> list[Meeting]:
+        """Today's Meetings, re-read from the vault at most once per poll interval."""
+        today = now.astimezone().date()
+        cached = self._meetings
+        if cached is None or cached[1] != today or now - cached[0] >= self._poll_interval:
+            cached = (now, today, self._vault.meetings(today))
+            self._meetings = cached
+        return cached[2]
 
     async def _refresh_tasks(self) -> None:
         """Re-query today's Tasks; on failure keep the previous list and log the reason."""
