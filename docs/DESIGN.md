@@ -93,6 +93,12 @@ the simulator through a small MQTT-to-HTTP relay; none exists yet.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
   session). TaskNotes has no completion endpoint, so on return the Bridge records the time itself
   if TaskNotes has no Session for that interval.
+- **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
+  down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
+  it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
+  first of today's Tasks other than the one just worked on. `skip_break` is honored only when
+  `allow_skip_break` is on (default off), and the State's `skip_break_allowed` tells the display
+  whether to show the button.
 - **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
   polls Pomodoro status every few seconds.
 

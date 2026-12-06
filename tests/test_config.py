@@ -161,3 +161,27 @@ def test_vault_agenda_settings(tmp_path: Path, ca_file: Path) -> None:
 def test_vault_agenda_settings_are_validated(tmp_path: Path, ca_file: Path) -> None:
     with pytest.raises(ConfigError, match=r"vault\.meeting_tag"):
         load_config(write(tmp_path, GOOD + 'meeting_tag = ""\n', ca_file), FakeSecrets.full())
+
+
+def test_break_settings_default_and_can_be_set(tmp_path: Path, ca_file: Path) -> None:
+    defaults = load_config(write(tmp_path, GOOD, ca_file), FakeSecrets.full())
+    assert (defaults.break_minutes, defaults.allow_skip_break) == (5, False)
+
+    text = GOOD + "\n[bridge]\nbreak_minutes = 10\nallow_skip_break = true\n"
+    config = load_config(write(tmp_path, text, ca_file), FakeSecrets.full())
+    assert (config.break_minutes, config.allow_skip_break) == (10, True)
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ("allow_skip_break = 1", r"bridge\.allow_skip_break must be true or false"),
+        ("break_minutes = 0", r"bridge\.break_minutes must be a positive integer"),
+    ],
+)
+def test_break_settings_are_validated(
+    tmp_path: Path, ca_file: Path, line: str, message: str
+) -> None:
+    text = GOOD + f"\n[bridge]\n{line}\n"
+    with pytest.raises(ConfigError, match=message):
+        load_config(write(tmp_path, text, ca_file), FakeSecrets.full())

@@ -105,6 +105,15 @@ def test_dismiss_leaves_after_meeting(bridge: FakeBridge) -> None:
     assert bridge.state(T0).mode is Mode.IDLE
 
 
+def test_a_break_can_be_skipped_and_says_so(bridge: FakeBridge) -> None:
+    assert not bridge.apply(cmd(CommandName.SKIP_BREAK), T0)
+    assert not bridge.state(T0).skip_break_allowed
+    bridge.set_mode(Mode.BREAK, T0)
+    assert bridge.state(T0).skip_break_allowed
+    assert bridge.apply(cmd(CommandName.SKIP_BREAK), T0)
+    assert bridge.state(T0).mode is Mode.IDLE
+
+
 def test_start_pomodoro_leaves_after_meeting(bridge: FakeBridge) -> None:
     bridge.set_mode(Mode.AFTER_MEETING, T0)
     assert bridge.apply(cmd(CommandName.START_POMODORO, TASK_ID), T0)

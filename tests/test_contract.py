@@ -44,6 +44,9 @@ STATES = {
     "focus running": State(Mode.FOCUS, T0, timer=RUNNING, task=TASK),
     "focus paused": State(Mode.FOCUS, T0, timer=PAUSED, task=TASK),
     "break": State(Mode.BREAK, T0, timer=BREAK),
+    "break with the next task and skipping allowed": State(
+        Mode.BREAK, T0, timer=BREAK, task=TASK, skip_break_allowed=True
+    ),
     "meeting-soon": State(Mode.MEETING_SOON, T0, meeting=MEETING),
     "meeting-soon over a running pomodoro": State(
         Mode.MEETING_SOON, T0, timer=RUNNING, task=TASK, meeting=MEETING
@@ -78,6 +81,12 @@ def test_timestamps_are_normalized_to_utc() -> None:
 def test_unknown_fields_are_ignored() -> None:
     data = json.loads(STATES["idle"].to_json()) | {"future": 1}
     assert parse_state(json.dumps(data)) == STATES["idle"]
+
+
+def test_a_state_without_skip_break_allowed_means_not_allowed() -> None:
+    data = json.loads(STATES["break"].to_json())
+    del data["skip_break_allowed"]
+    assert parse_state(json.dumps(data)).skip_break_allowed is False
 
 
 def test_absent_lists_default_to_empty() -> None:
@@ -172,6 +181,8 @@ BAD_STATES = {
     ),
     "agenda item not an object": _state_data(agenda=["x"]),
     "task without title": _state_data(task={"id": "a"}),
+    "skip_break_allowed not a boolean": _state_data(skip_break_allowed="yes"),
+    "skip_break_allowed outside a break": _state_data(skip_break_allowed=True),
 }
 
 
@@ -190,6 +201,7 @@ COMMANDS = {
     "pause": Command(CommandName.PAUSE, T0),
     "resume": Command(CommandName.RESUME, T0),
     "dismiss": Command(CommandName.DISMISS, T0),
+    "skip_break": Command(CommandName.SKIP_BREAK, T0),
     "start_pomodoro": Command(CommandName.START_POMODORO, T0, task_id=TASK.id),
 }
 

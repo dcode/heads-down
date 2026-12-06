@@ -100,6 +100,7 @@ class FakeBridge:
             meeting=self._meeting,
             agenda=SAMPLE_AGENDA if self._mode is Mode.IDLE else (),
             tasks=SAMPLE_TASKS if self._mode is Mode.IDLE else (),
+            skip_break_allowed=self._mode is Mode.BREAK,
         )
 
     def set_mode(self, mode: Mode, now: datetime) -> None:
@@ -147,6 +148,8 @@ class FakeBridge:
                     ends_at=now + timedelta(seconds=timer.remaining_s),
                     remaining_s=None,
                 )
+            case CommandName.SKIP_BREAK if self._mode is Mode.BREAK:
+                self.set_mode(Mode.IDLE, now)
             case CommandName.DISMISS if self._mode is Mode.AFTER_MEETING:
                 self.set_mode(Mode.IDLE, now)
             case _:

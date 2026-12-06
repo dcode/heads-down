@@ -102,6 +102,7 @@ globals:
   - { id: st_meeting_title, type: std::string, initial_value: '""' }
   - { id: st_meeting_span, type: std::string, initial_value: '""' }
   - { id: st_meeting_start, type: long long, initial_value: "0" }
+  - { id: st_skip_break, type: bool, initial_value: "false" }
   - { id: st_task_ids, type: "std::vector<std::string>" }
   - { id: st_task_titles, type: "std::vector<std::string>" }
   - { id: ag_title, type: "std::vector<std::string>" }
@@ -139,6 +140,7 @@ script:
             id(st_meeting_span) = start.size() >= 16 && end.size() >= 16
                                       ? start.substr(11, 5) + " – " + end.substr(11, 5)
                                       : std::string();
+            id(st_skip_break) = root["skip_break_allowed"] | false;
             id(st_task_ids).clear();
             id(st_task_titles).clear();
             for (JsonObject task : root["tasks"].as<JsonArray>()) {
@@ -208,6 +210,14 @@ script:
       - lvgl.label.update:
           id: lbl_task
           text: !lambda 'return id(st_task_title);'
+      # Skip break is offered only when the State says the Bridge would honor it.
+      - if:
+          condition:
+            lambda: 'return id(st_skip_break);'
+          then:
+            - lvgl.widget.show: btn_skip_break
+          else:
+            - lvgl.widget.hide: btn_skip_break
       - lvgl.label.update:
           id: lbl_meeting_title
           text: !lambda 'return id(st_meeting_title);'
@@ -780,10 +790,12 @@ lvgl:
               - label: { id: lbl_break_next_hdr, x: 26, y: 22, text: "UP NEXT · 10:30", text_font: f_small, text_color: "${quiet}", text_letter_space: 3 }
               - label: { id: lbl_break_next, x: 26, y: 52, text: "Sprint planning", text_font: f_button, text_color: "${ink}" }
               - label: { id: lbl_break_next_in, x: 26, y: 100, text: "Meeting in 26 min", text_font: f_small, text_color: "${amber}" }
-        # Hidden: the contract has no Command for skipping a Break yet (see display/README.md).
+        # Hidden unless the State has `skip_break_allowed`.
         - button:
             id: btn_skip_break
             hidden: true
+            on_click:
+              - script.execute: { id: send_command, name: skip_break, task_id: "" }
             x: 560
             y: 440
             width: 408

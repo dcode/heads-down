@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from heads_down.pomodoro import PomodoroStatus, parse_status
+from heads_down.pomodoro import BreakStatus, PomodoroStatus, parse_break, parse_status
 
 
 def status(**session: Any) -> dict[str, Any]:
@@ -37,3 +37,34 @@ def test_a_paused_pomodoro_has_remaining_time_capped_at_its_length() -> None:
 )
 def test_anything_that_is_not_a_work_pomodoro_in_progress_is_none(data: object) -> None:
     assert parse_status(data) is None
+
+
+def rest(**session: Any) -> dict[str, Any]:
+    base = {"plannedDuration": 5, "type": "short-break"}
+    return {"isRunning": True, "timeRemaining": 240, "currentSession": base | session}
+
+
+@pytest.mark.parametrize("kind", ["short-break", "long-break"])
+def test_a_break_session_is_read(kind: str) -> None:
+    assert parse_break(rest(type=kind)) == BreakStatus(300, 240)
+
+
+def test_break_remaining_time_is_capped_at_its_length() -> None:
+    assert parse_break(rest() | {"timeRemaining": 99999}) == BreakStatus(300, 300)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        {"currentSession": None},
+        status(),
+        rest(type="rest"),
+        rest(plannedDuration="5"),
+        rest(completed=True),
+        rest(interrupted=True),
+        rest() | {"timeRemaining": None},
+    ],
+)
+def test_anything_that_is_not_a_break_in_progress_is_none(data: object) -> None:
+    assert parse_break(data) is None

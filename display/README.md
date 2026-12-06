@@ -65,9 +65,9 @@ like the real one: tap a task to start a Pomodoro, then Pause, Resume; a Pomodor
 and then idle. Each Command it receives is printed.
 
 The UI follows the State's Mode, counts down locally from `ends_at`, and sends `start_pomodoro`,
-`pause`, `resume` and `dismiss` (from the after-meeting "No, show agenda"). Two buttons send nothing
-because the contract has no Command for them yet: "Skip break" (hidden) and "Not now" (it only
-hides the Page locally).
+`pause`, `resume`, `dismiss` (from the after-meeting "No, show agenda") and `skip_break` (the "Skip
+break" button, shown only while the State has `skip_break_allowed`). One button sends nothing
+because the contract has no Command for it yet: "Not now" (it only hides the Page locally).
 
 To drive it from your own script, serve the same two routes: `GET /state` returns a State and
 `POST /command` accepts a Command.

@@ -29,6 +29,8 @@ Last updated: 2026-12-06.
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
+- [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
+      the display's Skip break button is wired, so #13's follow-up on it is done
 
 ## Confirm against the real thing
 
@@ -43,6 +45,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.
+- [ ] Break: TaskNotes' `short-break`/`long-break` session type and that `POST /api/pomodoro/stop`
+      ends a Break (used by `skip_break`): let a Pomodoro run out with the Bridge running.
 
 ## Next up
 

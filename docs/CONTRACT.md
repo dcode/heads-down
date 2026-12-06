@@ -57,6 +57,7 @@ the Link from these topics (see Link in the glossary); the Link is never sent on
 | `meeting` | `{title, start, end}` or null | Local `YYYY-MM-DDTHH:MM`; `end` is always present (the Bridge fills in its default) |
 | `agenda` | list | `{kind: meeting or timeblock, title, start, end}`, `HH:MM` |
 | `tasks` | list of `{id, title}` | Startable Tasks for the idle Page |
+| `skip_break_allowed` | boolean, optional | True only in `break`, when the Bridge would honor `skip_break`; absent means false |
 
 **Timer** is `{kind, status, duration_s, ends_at, remaining_s}`:
 
@@ -70,7 +71,7 @@ Mode rules, enforced when constructing and when parsing:
 | Mode | `timer` | `task` | `meeting` |
 |---|---|---|---|
 | `focus` | required, a Pomodoro, running or paused | required | |
-| `break` | required, a Break | | |
+| `break` | required, a Break | the next Task, optional | |
 | `idle` | absent | | |
 | `meeting-soon` | optional (the Pomodoro still counting down or paused) | | required |
 | `after-meeting` | absent | the Task on offer, optional | required |
@@ -89,9 +90,13 @@ not `live`. It is in the schema so the display can reuse the same types.
 | `resume` | forbidden | Resume the paused Pomodoro |
 | `start_pomodoro` | required | Start a Pomodoro on that Task |
 | `dismiss` | forbidden | Leave `after-meeting` and return to `idle` |
+| `skip_break` | forbidden | End the Break early and return to `idle`; honored only when the Bridge's `allow_skip_break` option is on |
 
 Pause, Resume and `start_pomodoro` are only sent while the Link is `live`. The Bridge ignores a
 Command that does not fit the current Mode and republishes the State.
+
+`skip_break` was added after v1 shipped; it is additive, so older Bridges simply ignore it. The
+display shows its Skip break button only while the State has `skip_break_allowed`.
 
 ## Finished
 
