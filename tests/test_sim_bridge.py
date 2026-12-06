@@ -7,12 +7,13 @@ from heads_down import sim_bridge
 from heads_down.contract import (
     Command,
     CommandName,
+    Finished,
     Mode,
     TimerKind,
     TimerStatus,
     parse_state,
 )
-from heads_down.sim_bridge import FakeBridge
+from heads_down.sim_bridge import FakeBridge, Outage
 
 T0 = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
 TASK_ID = sim_bridge.SAMPLE_TASKS[1].id
@@ -209,6 +210,94 @@ def test_invalid_command_is_rejected(bridge: FakeBridge) -> None:
 def test_unknown_route_and_method(bridge: FakeBridge) -> None:
     assert request(bridge, "GET", "/nope")[0] == 404
     assert request(bridge, "DELETE", "/state")[0] == 405
+
+
+# --- simulated outages and the Finished sink -----------------------------------------------
+
+
+def finished(kind: TimerKind = TimerKind.POMODORO, task_id: str | None = TASK_ID) -> Finished:
+    return Finished(kind, T0, T0 + timedelta(seconds=sim_bridge.POMODORO_S), task_id)
+
+
+def test_a_live_bridge_answers_state_normally(bridge: FakeBridge) -> None:
+    assert bridge.outage is Outage.LIVE
+    assert request(bridge, "GET", "/state")[0] == 200
+
+
+def test_offline_bridge_answers_503_like_a_retained_offline_status(bridge: FakeBridge) -> None:
+    bridge.outage = Outage.OFFLINE
+    status, body = request(bridge, "GET", "/state")
+    assert (status, body) == (503, "offline")
+
+
+def test_silent_bridge_answers_204_so_the_display_hears_nothing(bridge: FakeBridge) -> None:
+    bridge.outage = Outage.SILENT
+    assert request(bridge, "GET", "/state") == (204, "")
+
+
+def test_the_bridge_keeps_running_through_an_outage(bridge: FakeBridge) -> None:
+    bridge.apply(cmd(CommandName.START_POMODORO, TASK_ID), T0)
+    bridge.outage = Outage.OFFLINE
+    bridge.outage = Outage.LIVE
+    later = T0 + timedelta(seconds=sim_bridge.POMODORO_S)
+    assert bridge.state(later).mode is Mode.BREAK
+
+
+def test_finished_is_recorded_even_during_an_outage(bridge: FakeBridge) -> None:
+    bridge.outage = Outage.OFFLINE
+    record = finished()
+    status, _ = request(bridge, "POST", "/finished", record.to_json())
+    assert status == 202
+    assert bridge.finished == [record]
+
+
+def test_a_break_finished_has_no_task(bridge: FakeBridge) -> None:
+    record = finished(TimerKind.BREAK, None)
+    request(bridge, "POST", "/finished", record.to_json())
+    assert bridge.finished[0].task_id is None
+
+
+def test_invalid_finished_is_rejected(bridge: FakeBridge) -> None:
+    status, _ = request(bridge, "POST", "/finished", "{}")
+    assert status == 400
+    assert bridge.finished == []
+
+
+def test_finished_route_only_takes_posts(bridge: FakeBridge) -> None:
+    assert request(bridge, "GET", "/finished")[0] == 405
+
+
+def test_console_sets_the_link(bridge: FakeBridge) -> None:
+    assert "offline" in sim_bridge.console_line(bridge, "link offline", T0)
+    assert bridge.outage is Outage.OFFLINE
+    assert "silent" in sim_bridge.console_line(bridge, "link silent", T0)
+    assert bridge.outage is Outage.SILENT
+    assert "live" in sim_bridge.console_line(bridge, "link live", T0)
+    assert bridge.outage is Outage.LIVE
+
+
+def test_console_rejects_an_unknown_link(bridge: FakeBridge) -> None:
+    assert "unknown link" in sim_bridge.console_line(bridge, "link nope", T0)
+    assert bridge.outage is Outage.LIVE
+
+
+async def test_server_reports_offline_and_silent_over_http(bridge: FakeBridge) -> None:
+    bridge.outage = Outage.OFFLINE
+    raw = await exchange(bridge, b"GET /state HTTP/1.1\r\n\r\n")
+    assert raw.startswith(b"HTTP/1.1 503 Service Unavailable")
+    bridge.outage = Outage.SILENT
+    raw = await exchange(bridge, b"GET /state HTTP/1.1\r\n\r\n")
+    assert raw.startswith(b"HTTP/1.1 204 No Content")
+
+
+async def test_server_accepts_a_finished_post(bridge: FakeBridge) -> None:
+    payload = finished().to_json().encode()
+    raw = await exchange(
+        bridge,
+        b"POST /finished HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s" % (len(payload), payload),
+    )
+    assert raw.startswith(b"HTTP/1.1 202 Accepted")
+    assert len(bridge.finished) == 1
 
 
 # --- the asyncio server -------------------------------------------------------------------

@@ -28,6 +28,8 @@ Last updated: 2026-12-06.
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 - [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
+- [x] Link indicator, disconnected fallback and the Finished message (#14); the fake Bridge can
+      simulate outages
 
 ## Confirm against the real thing
 
@@ -35,6 +37,9 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
+- [ ] The Link on the real board: the simulator derives it from an HTTP poll, so the broker loss,
+      retained status and heartbeat paths run only once `device.yaml` wires MQTT (#15). Also confirm
+      that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`

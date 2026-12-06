@@ -8,7 +8,7 @@
 #   page_agenda, page_tasks,
 #   page_now_playing                 - idle swipe pages
 #   page_meeting_soon, page_after    - meeting interrupt and follow-up
-#   page_disconnected                - bridge offline (also the boot page)
+#   page_disconnected                - clock with a bridge-offline banner (also the boot page)
 #
 # The UI renders the contract's State (docs/CONTRACT.md) and sends its Commands. It is
 # transport-agnostic: the including config feeds each State JSON document to the script
@@ -20,10 +20,18 @@
 esphome:
   includes:
     - heads_down.h
+  # Nothing has been heard yet, so the display starts on the disconnected Page.
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: update_link
 
 json:
 
 substitutions:
+  # Contract default (docs/CONTRACT.md): the Link is stale when no State or heartbeat arrived in this
+  # many seconds. Override it in the including config to change it.
+  staleness_timeout_s: "30"
   bg: "0x0E1116"
   bg_offline: "0x0B0D11"
   surface: "0x1A1F27"
@@ -77,7 +85,7 @@ font:
   - file: { type: gfonts, family: Material Icons, weight: 400 }
     id: f_icon_sm
     size: 26
-    glyphs: ["\U0000E050", "\U0000E32D", "\U0000E5CF", "\U0000E037"]
+    glyphs: ["\U0000E050", "\U0000E32D", "\U0000E5CF", "\U0000E037", "\U0000E16F"]
   - file: { type: gfonts, family: Material Icons, weight: 400 }
     id: f_icon_lg
     size: 44
@@ -113,8 +121,108 @@ globals:
   - { id: next_title, type: std::string, initial_value: '""' }
   - { id: outbox, type: std::string, initial_value: '""' }
   - { id: music_playing, type: bool, initial_value: "true" }
+  - { id: st_kind, type: std::string, initial_value: '""' }
+  # The Link: derived from what the transport reports (see the link_* scripts below).
+  - { id: link, type: std::string, initial_value: '"offline"' }
+  - { id: link_broker_up, type: bool, initial_value: "false" }
+  - { id: link_bridge_online, type: bool, initial_value: "true" }
+  - { id: link_heard_at, type: long long, initial_value: "0" }
+  - { id: eff_mode, type: std::string, initial_value: '"disconnected"' }
+  - { id: finished_for, type: long long, initial_value: "0" }
+  - { id: outbox_finished, type: std::string, initial_value: '""' }
 
 script:
+  # --- The Link ------------------------------------------------------------------
+  # The including config reports what its transport sees through these three scripts; the Link and
+  # the Page that follows from it are derived here, once, for the board and the simulator alike.
+  #   link_broker(up)          the display's own connection to its broker
+  #   link_bridge_status(on)   the retained `focus/desk/bridge` topic: online or offline
+  #   link_heard               a State or a heartbeat arrived
+  # It must also define `transmit_finished` (payload: string), which sends a Finished message.
+  - id: link_broker
+    parameters:
+      up: bool
+    then:
+      # Coming back, stay offline until a State or heartbeat arrives, so a stale State never shows as live.
+      - lambda: |-
+          if (up && !id(link_broker_up)) id(link_heard_at) = 0;
+          id(link_broker_up) = up;
+      - script.execute: update_link
+
+  - id: link_bridge_status
+    parameters:
+      online: bool
+    then:
+      - lambda: |-
+          if (online && !id(link_bridge_online)) id(link_heard_at) = 0;
+          id(link_bridge_online) = online;
+      - script.execute: update_link
+
+  - id: link_heard
+    then:
+      - lambda: |-
+          id(link_broker_up) = true;
+          id(link_heard_at) = (long long) ::time(nullptr);
+      - script.execute: update_link
+
+  # Derive the Link, report a countdown that ended offline, then choose the Page. Runs after each
+  # report above and once a second, so a missing heartbeat turns the Link stale on its own.
+  - id: update_link
+    then:
+      - lambda: |-
+          std::string previous = id(link);
+          id(link) = heads_down::link_state(id(link_broker_up), id(link_bridge_online), id(link_heard_at),
+                                            (long long) ::time(nullptr), ${staleness_timeout_s});
+          if (id(link) != previous) ESP_LOGI("link", "Link is now %s", id(link).c_str());
+      - script.execute: report_finished
+      - script.execute: resolve_mode
+      - script.execute: show_mode_page
+      - script.execute: render_link
+
+  # A running countdown is never interrupted by a Link loss, so it keeps its Page until it ends.
+  # Otherwise a Link that is not live means the disconnected Mode.
+  - id: resolve_mode
+    then:
+      - lambda: |-
+          bool live = id(link) == "live" && !id(st_mode).empty();
+          bool counting = id(st_has_timer) && id(st_running) && id(st_ends_at) > (long long) ::time(nullptr);
+          id(eff_mode) = (live || counting) ? id(st_mode) : std::string("disconnected");
+
+  # A countdown that ran out while the Link was not live is reported once; the Bridge reconciles it.
+  - id: report_finished
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(link) != "live" && id(st_has_timer) && id(st_running) && id(st_ends_at) > 0 &&
+                     id(st_ends_at) <= (long long) ::time(nullptr) && id(st_ends_at) != id(finished_for);
+          then:
+            - lambda: |-
+                id(finished_for) = id(st_ends_at);
+                id(outbox_finished) = heads_down::finished_json(
+                    id(st_kind), id(st_ends_at) - id(st_duration), id(st_ends_at),
+                    id(st_kind) == "pomodoro" ? id(st_task_id) : std::string());
+            - script.execute:
+                id: transmit_finished
+                payload: !lambda 'return id(outbox_finished);'
+
+  # The corner indicator, shown whenever the Link is not live, and the offline banner's wording.
+  - id: render_link
+    then:
+      - if:
+          condition:
+            lambda: 'return id(link) != "live";'
+          then:
+            - lvgl.label.update:
+                id: lbl_link
+                text: !lambda 'return id(link) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
+            - lvgl.label.update:
+                id: lbl_banner
+                text: !lambda 'return id(link) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
+            - lvgl.widget.show: link_badge
+          else:
+            - lvgl.widget.hide: link_badge
+
   # Entry point for every State, whatever the transport. `body` is the State JSON document.
   - id: apply_state
     parameters:
@@ -126,6 +234,7 @@ script:
             JsonObject timer = root["timer"];
             id(st_has_timer) = !timer.isNull();
             id(st_running) = id(st_has_timer) && std::string(timer["status"] | "") == "running";
+            id(st_kind) = std::string(timer["kind"] | "");
             id(st_ends_at) = heads_down::parse_utc(std::string(timer["ends_at"] | ""));
             id(st_remaining) = timer["remaining_s"] | 0;
             id(st_duration) = timer["duration_s"] | 1;
@@ -171,35 +280,38 @@ script:
             return true;
           });
       - script.execute: render_state
-      - script.execute: show_mode_page
+      - script.execute: link_heard
       - script.execute: render_timer
       - script.execute: render_clock
 
-  # Switch Pages only when the Mode changes, so swiping between the idle Pages sticks.
+  # Switch Pages only when the Mode changes, so swiping between the idle Pages sticks. `eff_mode`
+  # is the State's Mode, or `disconnected` when the Link is not live and nothing is counting down.
   - id: show_mode_page
     then:
       - if:
           condition:
-            lambda: 'return id(st_mode) != id(shown_mode);'
+            lambda: 'return id(eff_mode) != id(shown_mode);'
           then:
-            - lambda: id(shown_mode) = id(st_mode);
+            - lambda: |-
+                id(shown_mode) = id(eff_mode);
+                ESP_LOGI("link", "Showing the %s Page", id(eff_mode).c_str());
             - if:
-                condition: { lambda: 'return id(st_mode) == "focus";' }
+                condition: { lambda: 'return id(eff_mode) == "focus";' }
                 then: [ { lvgl.page.show: page_focus } ]
             - if:
-                condition: { lambda: 'return id(st_mode) == "break";' }
+                condition: { lambda: 'return id(eff_mode) == "break";' }
                 then: [ { lvgl.page.show: page_break } ]
             - if:
-                condition: { lambda: 'return id(st_mode) == "idle";' }
+                condition: { lambda: 'return id(eff_mode) == "idle";' }
                 then: [ { lvgl.page.show: page_agenda } ]
             - if:
-                condition: { lambda: 'return id(st_mode) == "meeting-soon";' }
+                condition: { lambda: 'return id(eff_mode) == "meeting-soon";' }
                 then: [ { lvgl.page.show: page_meeting_soon } ]
             - if:
-                condition: { lambda: 'return id(st_mode) == "after-meeting";' }
+                condition: { lambda: 'return id(eff_mode) == "after-meeting";' }
                 then: [ { lvgl.page.show: page_after } ]
             - if:
-                condition: { lambda: 'return id(st_mode) == "disconnected";' }
+                condition: { lambda: 'return id(eff_mode) == "disconnected";' }
                 then: [ { lvgl.page.show: page_disconnected } ]
 
   # Text and visibility that change only when a State arrives.
@@ -483,6 +595,14 @@ script:
       - lvgl.label.update:
           id: lbl_pause
           text: !lambda 'return id(st_running) ? std::string("Pause") : std::string("Resume");'
+      # Pause and Resume need the Bridge, so they look disabled until the Link is live.
+      - if:
+          condition:
+            lambda: 'return id(link) == "live";'
+          then:
+            - lvgl.widget.update: { id: btn_pause, opa: COVER }
+          else:
+            - lvgl.widget.update: { id: btn_pause, opa: 40% }
       - lvgl.label.update:
           id: lbl_meeting_countdown
           text: !lambda 'return heads_down::clock_text((int) (id(st_meeting_start) - (long long) ::time(nullptr)));'
@@ -502,7 +622,7 @@ script:
             - lvgl.widget.hide: box_meeting_running
       - if:
           condition:
-            lambda: 'return id(st_has_timer) && id(st_running);'
+            lambda: 'return id(st_has_timer) && id(st_running) && id(link) == "live";'
           then:
             - lvgl.widget.show: btn_meeting_pause
           else:
@@ -511,6 +631,22 @@ script:
   # Wall-clock text and the agenda's "now" marker.
   - id: render_clock
     then:
+      - lvgl.label.update:
+          id: lbl_dc_clock
+          text: !lambda |-
+            char buf[8];
+            int m = heads_down::now_minutes_of_day();
+            snprintf(buf, sizeof(buf), "%02d:%02d", m / 60, m % 60);
+            return std::string(buf);
+      - lvgl.label.update:
+          id: lbl_dc_date
+          text: !lambda |-
+            char buf[32];
+            std::time_t now = ::time(nullptr);
+            struct tm t;
+            localtime_r(&now, &t);
+            strftime(buf, sizeof(buf), "%A, %b %e", &t);
+            return std::string(buf);
       - lvgl.label.update:
           id: lbl_agenda_clock
           text: !lambda |-
@@ -566,15 +702,20 @@ script:
             - lvgl.widget.hide: box_break_next
 
   # Send one Command. `task_id` is empty except for start_pomodoro.
+  # Every Command needs the Bridge, so nothing is sent while the Link is not live.
   - id: send_command
     parameters:
       name: string
       task_id: string
     then:
-      - lambda: id(outbox) = heads_down::command_json(name, task_id);
-      - script.execute:
-          id: transmit_command
-          payload: !lambda 'return id(outbox);'
+      - if:
+          condition:
+            lambda: 'return id(link) == "live";'
+          then:
+            - lambda: id(outbox) = heads_down::command_json(name, task_id);
+            - script.execute:
+                id: transmit_command
+                payload: !lambda 'return id(outbox);'
 
   # A tap on task row `index` starts a Pomodoro on that Task.
   - id: tap_task
@@ -593,6 +734,7 @@ script:
 interval:
   - interval: 1s
     then:
+      - script.execute: update_link
       - script.execute: render_timer
       - script.execute: render_clock
 
@@ -600,6 +742,31 @@ interval:
 lvgl:
   bg_color: ${bg}
   default_font: f_caption
+  # The Link indicator: a corner badge over every Page, shown whenever the Link is not live.
+  top_layer:
+    widgets:
+      - obj:
+          id: link_badge
+          hidden: true
+          align: TOP_RIGHT
+          x: -12
+          y: 6
+          width: SIZE_CONTENT
+          height: 34
+          radius: 17
+          bg_color: ${amber_tint}
+          border_width: 1
+          border_color: ${amber}
+          pad_left: 12
+          pad_right: 12
+          pad_top: 0
+          pad_bottom: 0
+          clickable: false
+          scrollable: false
+          layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 8 }
+          widgets:
+            - label: { text: "\U0000E16F", text_font: f_icon_sm, text_color: "${amber}" }
+            - label: { id: lbl_link, text: "Bridge offline", text_font: f_small, text_color: "${amber_soft}" }
   style_definitions:
     - id: st_page
       bg_color: ${bg}
@@ -1124,7 +1291,10 @@ lvgl:
       styles: st_page
       on_swipe_right:
         - lambda: lv_indev_wait_release(lv_indev_active());
-        - lvgl.page.show: page_tasks
+        - if:
+            condition: { lambda: 'return id(eff_mode) == "disconnected";' }
+            then: [ { lvgl.page.show: page_disconnected } ]
+            else: [ { lvgl.page.show: page_tasks } ]
       widgets:
         # Album art placeholder (the real one comes from an online_image).
         - obj:
@@ -1371,26 +1541,30 @@ lvgl:
         - lambda: lv_indev_wait_release(lv_indev_active());
         - lvgl.page.show: page_now_playing
       widgets:
+        - label: { id: lbl_dc_clock, align: TOP_MID, y: 90, text: "10:04", text_font: f_count, text_color: "${ink}" }
+        - label: { id: lbl_dc_date, align: TOP_MID, y: 270, text: "Saturday, Dec 5", text_font: f_h32, text_color: "${quiet}" }
+        # The banner: the Bridge is not reachable, so only the clock and Now playing work.
         - obj:
             align: TOP_MID
-            y: 110
-            width: 140
-            height: 140
-            radius: 70
-            bg_color: 0x171B22
-            border_width: 0
+            y: 360
+            width: 640
+            height: 96
+            radius: 20
+            bg_color: ${amber_tint}
+            border_width: 1
+            border_color: ${amber}
             pad_all: 0
             clickable: false
+            scrollable: false
             widgets:
-              - label: { align: CENTER, text: "\U0000E16F", text_font: f_icon_xl, text_color: "${quiet}" }
-        - label: { align: TOP_MID, y: 280, text: "Bridge offline", text_font: f_h64, text_color: "${ink}" }
+              - label: { align: LEFT_MID, x: 28, text: "\U0000E16F", text_font: f_icon_sm, text_color: "${amber}" }
+              - label: { id: lbl_banner, align: LEFT_MID, x: 76, text: "Bridge offline", text_font: f_h44, text_color: "${amber_soft}" }
         - label:
             align: TOP_MID
-            y: 374
+            y: 484
             width: 700
             long_mode: WRAP
             text_align: CENTER
-            text: "The focus bridge isn't connected. This screen updates as soon as it's back. Swipe for Now playing."
+            text: "This screen updates as soon as the bridge is back. Swipe for Now playing."
             text_font: f_body
             text_color: ${quiet}
-            text_line_space: 6

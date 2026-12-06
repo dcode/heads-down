@@ -76,6 +76,13 @@ on a fake Bridge (`heads-down-sim-bridge`, `src/heads_down/sim_bridge.py`), carr
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
 the simulator through a small MQTT-to-HTTP relay; none exists yet.
 
+The simulator maps the poll onto the Link as follows: a 200 answer is a State and a heartbeat
+(`live`), 503 stands for the retained status topic saying `offline`, 204 is silence (no State or
+heartbeat, so `stale` after the 30 s timeout) and a failed request is the display's own broker
+connection being down. `ui.yaml` derives the Link, the corner indicator, the disconnected fallback
+and the Finished message from three reports (`link_broker`, `link_bridge_status`, `link_heard`) and
+sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQTT to those hooks.
+
 ### Behavior
 
 - **Break-in** happens a configurable time before a Meeting and never pauses a Pomodoro by itself.
