@@ -41,7 +41,7 @@ records](docs/adr/) for why.
 
 | Path | What |
 | --- | --- |
-| `src/heads_down/` | The bridge (placeholder) and the `heads-down-sim` simulator launcher |
+| `src/heads_down/` | The bridge and the `heads-down-sim` simulator launcher |
 | `display/` | ESPHome + LVGL firmware: shared UI, simulator and (later) device config. See [display/README.md](display/README.md) |
 | `tests/` | Tests for the Python code |
 | `GLOSSARY.md` | The project's vocabulary: Mode, Page, Link, Pomodoro, Session and more |
@@ -58,11 +58,28 @@ uv run pytest           # tests, with coverage
 uv run ruff check       # lint
 uv run ty check         # type check (warnings are errors)
 uv run pre-commit run --all-files   # every hook
+uv run heads-down       # run the bridge (see config.example.toml)
 uv run heads-down-sim   # build and open the display simulator
 ```
 
 The simulator needs SDL2 and the Xcode command-line tools; see
 [display/README.md](display/README.md).
+
+## Running the Bridge at login (macOS)
+
+A launchd user agent starts the Bridge at login and restarts it if it exits with an error
+(at most once every 30 seconds). The agent definition holds only the command line. Secrets stay in
+the keychain, which the Bridge reads itself, so nothing sensitive is written to disk.
+
+```sh
+uv run heads-down install-agent      # write ~/Library/LaunchAgents/<label>.plist and load it
+uv run heads-down agent-status       # exit code 0 if loaded, 1 if not
+uv run heads-down uninstall-agent    # unload it and delete the plist
+```
+
+`install-agent` uses the default config file, or `--config PATH`, and must be run again if the
+`heads-down` command moves. Logs go to `~/Library/Logs/heads-down/bridge.log`. Store the keychain
+secrets first (see `config.example.toml`), and allow the Bridge access to them when macOS asks.
 
 Work is tracked in [GitHub issues](https://github.com/dcode/heads-down/issues).
 

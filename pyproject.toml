@@ -7,10 +7,15 @@ authors = [{ name = "Derek Ditch", email = "dcode@users.noreply.github.com" }]
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "aiomqtt>=2.5.1",
+    "httpx>=0.29.0",
+    "keyring>=25.7.0",
+    "ruamel-yaml>=0.19.1",
+]
 
 [project.scripts]
-heads-down = "heads_down:main"
+heads-down = "heads_down.cli:main"
 heads-down-sim = "heads_down.sim:main"
 heads-down-sim-bridge = "heads_down.sim_bridge:main"
 

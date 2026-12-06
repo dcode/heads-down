@@ -231,3 +231,6 @@ __marimo__/
 .secrets/
 *.pem
 config.toml
+
+# Agent worktrees
+.claude/worktrees/

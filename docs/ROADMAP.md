@@ -7,8 +7,8 @@ Last updated: 2026-12-06.
 
 ## Where things stand
 
-- **Version:** 0.1.0, tagged `v0.1.0`. The minor version is bumped when an independent, working
-  feature is completed.
+- **Version:** 0.2.0, tagged `v0.2.0` (Bridge skeleton). The minor version is bumped when an
+  independent, working feature is completed.
 - **State:** the display UI runs in a desktop simulator with sample data; the Bridge is a
   placeholder. The design is recorded in [issue #1](https://github.com/dcode/heads-down/issues/1),
   [DESIGN.md](DESIGN.md), the glossary and three ADRs.
@@ -23,6 +23,10 @@ Last updated: 2026-12-06.
 - [x] Desktop simulator and the `heads-down-sim` launcher
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
+- [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
+- [x] Idle State lists today's Tasks from TaskNotes (#5)
+- [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
+- [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
 - [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
 
 ## Confirm against the real thing
@@ -33,6 +37,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
+- [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
+      due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 
 ## Next up
 
