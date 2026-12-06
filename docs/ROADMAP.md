@@ -25,6 +25,7 @@ Last updated: 2026-12-06.
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
+- [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
 
 ## Confirm against the real thing
 

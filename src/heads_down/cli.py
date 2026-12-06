@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from heads_down import agent
 from heads_down.bridge import Bridge, Clock, MqttClient, SystemClock, Will
 from heads_down.config import Config, SecretsProvider, load_config
 from heads_down.errors import ConfigError
@@ -64,14 +65,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         The process exit code: 0 after an interrupt, 2 for a configuration problem.
     """
-    parser = argparse.ArgumentParser(prog="heads-down", description="Run the heads-down Bridge.")
+    args_list = sys.argv[1:] if argv is None else list(argv)
+    if args_list and args_list[0] in agent.COMMANDS:
+        return agent.main(args_list)
+    parser = argparse.ArgumentParser(
+        prog="heads-down",
+        description="Run the heads-down Bridge. "
+        f"Other commands (macOS login agent): {', '.join(agent.COMMANDS)}.",
+    )
     parser.add_argument(
         "--config",
         type=Path,
         default=default_config_path(),
         help="path to the TOML config file (default: %(default)s)",
     )
-    args = parser.parse_args(argv)
+    args = parser.parse_args(args_list)
     try:
         asyncio.run(serve(args.config, KeychainSecrets(), _real_client_factory, SystemClock()))
     except ConfigError as error:
