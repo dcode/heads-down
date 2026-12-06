@@ -29,8 +29,53 @@ touchscreen:
   - platform: sdl
     id: sim_touch
 
+# ESPHome's `host` platform has no `mqtt` component, so the simulator talks to the fake Bridge
+# (`uv run heads-down-sim-bridge`) over HTTP instead. The messages are the contract's State and
+# Command; only the transport differs from the board. See display/README.md.
+http_request:
+  id: bridge_http
+  timeout: 2s
+
 packages:
   ui: !include ui.yaml
+
+substitutions:
+  bridge_url: http://127.0.0.1:8765
+
+globals:
+  - { id: last_state, type: std::string, initial_value: '""' }
+
+script:
+  # The UI calls this to send a Command.
+  - id: transmit_command
+    parameters:
+      payload: string
+    then:
+      - http_request.post:
+          url: ${bridge_url}/command
+          request_headers:
+            Content-Type: application/json
+          body: !lambda 'return payload;'
+          on_error:
+            - logger.log: "Command not delivered; is the fake Bridge running?"
+
+# Poll the fake Bridge for the latest State and apply it only when it changed.
+interval:
+  - interval: 500ms
+    then:
+      - http_request.get:
+          url: ${bridge_url}/state
+          capture_response: true
+          on_response:
+            then:
+              - if:
+                  condition:
+                    lambda: 'return response->status_code == 200 && body != id(last_state);'
+                  then:
+                    - lambda: id(last_state) = body;
+                    - script.execute:
+                        id: apply_state
+                        body: !lambda 'return body;'
 
 # Simulator-only overlay, drawn above every page.
 lvgl:

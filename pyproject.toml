@@ -12,6 +12,7 @@ dependencies = []
 [project.scripts]
 heads-down = "heads_down:main"
 heads-down-sim = "heads_down.sim:main"
+heads-down-sim-bridge = "heads_down.sim_bridge:main"
 
 [dependency-groups]
 dev = [

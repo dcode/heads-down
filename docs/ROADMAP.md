@@ -23,6 +23,7 @@ Last updated: 2026-12-06.
 - [x] Desktop simulator and the `heads-down-sim` launcher
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
+- [x] Display renders State and sends Commands in the simulator, with a fake Bridge (#13)
 
 ## Confirm against the real thing
 
@@ -30,8 +31,8 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
-- [ ] ESPHome's `host` platform supports the `mqtt` component (needed to run the simulator against
-      a real Bridge).
+- [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
+      needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 
 ## Next up
 
