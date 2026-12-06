@@ -26,6 +26,7 @@ Last updated: 2026-12-06.
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
 - [x] Idle State lists today's Tasks from TaskNotes (#5)
 - [x] Run the Bridge at login: `install-agent`, `uninstall-agent` and `agent-status` for launchd (#12)
+- [x] Idle agenda: Meetings and Time blocks read from the vault into State (#6)
 
 ## Confirm against the real thing
 

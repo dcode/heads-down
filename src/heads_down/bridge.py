@@ -25,6 +25,7 @@ from heads_down.contract import (
     TaskRef,
 )
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
+from heads_down.vault import VaultReader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -127,6 +128,7 @@ class Bridge[C: MqttClient]:
         """
         self._config = config
         self._clock = clock
+        self._vault = VaultReader(config.vault)
         self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
         self._tasks: tuple[TaskRef, ...] = ()
         self.client: C = client_factory(OFFLINE_WILL)
@@ -162,7 +164,9 @@ class Bridge[C: MqttClient]:
 
     async def _publish_state(self) -> None:
         await self._refresh_tasks()
-        state = State(mode=Mode.IDLE, sent_at=self._clock.now(), tasks=self._tasks)
+        now = self._clock.now()
+        agenda = self._vault.agenda(now.astimezone().date())
+        state = State(mode=Mode.IDLE, sent_at=now, agenda=agenda, tasks=self._tasks)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
