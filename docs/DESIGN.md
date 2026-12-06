@@ -139,7 +139,7 @@ the repository; `config.toml` is git-ignored and `config.example.toml` holds pla
 are never in the file. A missing setting or keychain entry stops the Bridge with a message that
 names it (never its value) and exit code 2. Sections: `[mqtt]` (host, username, `ca_file`,
 optional port, client id and keepalive), `[tasknotes]` (url), `[vault]` (path), optional `[bridge]`
-(`heartbeat_s`).
+(`heartbeat_s`, `poll_s`, `webhook_port`, `meeting_lead_minutes`).
 
 ### Bridge skeleton
 

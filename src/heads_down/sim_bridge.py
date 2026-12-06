@@ -149,6 +149,9 @@ class FakeBridge:
                 )
             case CommandName.DISMISS if self._mode is Mode.AFTER_MEETING:
                 self.set_mode(Mode.IDLE, now)
+            case CommandName.NOT_NOW if self._mode is Mode.MEETING_SOON:
+                self._mode = Mode.FOCUS if timer is not None else Mode.IDLE
+                self._meeting = None
             case _:
                 return False
         self._stamp = now
