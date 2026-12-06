@@ -1,0 +1,53 @@
+[project]
+name = "heads-down"
+version = "0.1.0"
+description = "A heads-up display for heads-down work."
+readme = "README.md"
+authors = [
+    { name = "Derek Ditch", email = "dcode@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+heads-down = "heads_down:main"
+heads-down-sim = "heads_down.sim:main"
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.18",
+    "pytest>=8.4",
+    "pytest-cov>=7.0",
+    "ruff>=0.14",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",  # conflicts with the formatter
+    "CPY001",  # no per-file copyright headers; see LICENSE
+    "D203",    # prefer D211
+    "D213",    # prefer D212
+    "T201",    # CLIs print
+    "S603",    # subprocess with a fixed, list-form command
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D", "TC003", "ANN401", "PLR2004", "FBT001", "INP001", "ARG001", "PLC0415"]
+
+[tool.mypy]
+strict = true
+python_version = "3.14"
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--cov=heads_down", "--cov-report=term-missing"]

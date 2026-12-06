@@ -1,0 +1,909 @@
+# heads-down display UI, shared by the simulator (sim.yaml) and the real
+# board (device.yaml). Everything here is hardware-agnostic LVGL.
+#
+# Screen: 1024 x 600 (Waveshare ESP32-P4-WIFI6-Touch-LCD-7B).
+#
+# Pages, in the order the bridge refers to them:
+#   page_focus, page_break           - Pomodoro modes (take over the screen)
+#   page_agenda, page_tasks,
+#   page_now_playing                 - idle swipe pages
+#   page_meeting_soon, page_after    - meeting interrupt and follow-up
+#   page_disconnected                - bridge offline (also the boot page)
+#
+# Until the bridge drives this over MQTT, the sample text and a local
+# countdown stand in for real data.
+
+substitutions:
+  bg: "0x0E1116"
+  bg_offline: "0x0B0D11"
+  surface: "0x1A1F27"
+  row: "0x161B22"
+  row_border: "0x262E39"
+  border: "0x39424F"
+  border_dim: "0x4A5361"
+  track: "0x222933"
+  ink: "0xE8EAED"
+  ink_soft: "0xC4CAD2"
+  quiet: "0x9AA3AE"
+  focus_red: "0xF2674A"
+  red_tint: "0x2A1A16"
+  break_green: "0x4CC38A"
+  amber: "0xF5A524"
+  amber_soft: "0xF5C46B"
+  amber_tint: "0x3A2A0B"
+  block_blue: "0x2F5D8F"
+  block_soft: "0x8FB8E6"
+  block_tint: "0x15202C"
+  violet: "0xA78BFA"
+  art_bg: "0x1C2230"
+  art_border: "0x2A3240"
+  on_amber: "0x1A1300"
+  on_red: "0x1C0A05"
+
+# --- Fonts ---------------------------------------------------------------------
+# Roboto Condensed for text (Latin Core covers – · › ‹), Material Icons for glyphs.
+font:
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_timer, size: 128, glyphs: "0123456789:" }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_count, size: 150, glyphs: "0123456789:" }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_h64, size: 64, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_task, size: 52, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_h44, size: 44, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_h32, size: 32, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 700 }, id: f_item, size: 24, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 500 }, id: f_button, size: 32, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 500 }, id: f_row, size: 27, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 400 }, id: f_prompt, size: 36, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 400 }, id: f_body, size: 28, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 400 }, id: f_caption, size: 24, glyphsets: [GF_Latin_Core] }
+  - { file: { type: gfonts, family: Roboto Condensed, weight: 400 }, id: f_small, size: 22, glyphsets: [GF_Latin_Core] }
+  # Material Icons code points:
+  #   E034 pause, E037 play_arrow, E01F fast_forward, E044 skip_next,
+  #   E045 skip_previous, E5CA check, E8B5 schedule, E050 volume_up,
+  #   E32D speaker, E5CF expand_more, E405 music_note, E16F link_off
+  - file: { type: gfonts, family: Material Icons, weight: 400 }
+    id: f_icon
+    size: 36
+    glyphs: ["\U0000E034", "\U0000E037", "\U0000E01F", "\U0000E5CA", "\U0000E8B5"]
+  - file: { type: gfonts, family: Material Icons, weight: 400 }
+    id: f_icon_sm
+    size: 26
+    glyphs: ["\U0000E050", "\U0000E32D", "\U0000E5CF", "\U0000E037"]
+  - file: { type: gfonts, family: Material Icons, weight: 400 }
+    id: f_icon_lg
+    size: 44
+    glyphs: ["\U0000E034", "\U0000E037", "\U0000E044", "\U0000E045"]
+  - file: { type: gfonts, family: Material Icons, weight: 400 }
+    id: f_icon_xl
+    size: 80
+    glyphs: ["\U0000E405", "\U0000E16F"]
+
+# --- Simulated state -------------------------------------------------------------
+globals:
+  - { id: remaining_s, type: int, initial_value: "1122" }
+  - { id: paused, type: bool, initial_value: "false" }
+  - { id: music_playing, type: bool, initial_value: "true" }
+
+script:
+  - id: render_focus
+    then:
+      - lvgl.label.update:
+          id: lbl_time
+          text: !lambda |-
+            static char buf[16];
+            int s = id(remaining_s);
+            snprintf(buf, sizeof(buf), "%d:%02d", s / 60, s % 60);
+            return std::string(buf);
+      - lvgl.arc.update:
+          id: arc_focus
+          value: !lambda return id(remaining_s);
+      - lvgl.label.update:
+          id: lbl_pause_icon
+          text: !lambda 'return id(paused) ? std::string("\U0000E037") : std::string("\U0000E034");'
+      - lvgl.label.update:
+          id: lbl_pause
+          text: !lambda 'return id(paused) ? std::string("Resume") : std::string("Pause");'
+
+  - id: start_pomodoro
+    parameters:
+      task: string
+    then:
+      - lambda: |-
+          id(remaining_s) = 1500;
+          id(paused) = false;
+      - lvgl.label.update:
+          id: lbl_task
+          text: !lambda return task;
+      - script.execute: render_focus
+      - lvgl.page.show: page_focus
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            lambda: return !id(paused) && id(remaining_s) > 0;
+          then:
+            - lambda: id(remaining_s) -= 1;
+            - script.execute: render_focus
+
+# --- LVGL ----------------------------------------------------------------------
+lvgl:
+  bg_color: ${bg}
+  default_font: f_caption
+  style_definitions:
+    - id: st_page
+      bg_color: ${bg}
+      bg_opa: COVER
+      border_width: 0
+      pad_all: 0
+    - id: st_panel        # plain container: no fill, no border, no padding
+      bg_opa: TRANSP
+      border_width: 0
+      pad_all: 0
+      radius: 0
+    - id: st_ghost_button
+      bg_opa: TRANSP
+      border_width: 1
+      border_color: ${border}
+      shadow_opa: TRANSP
+      radius: 20
+    - id: st_dot
+      width: 12
+      height: 12
+      radius: 6
+      border_width: 0
+      bg_color: ${border}
+    - id: st_dot_on
+      width: 12
+      height: 12
+      radius: 6
+      border_width: 0
+      bg_color: ${ink}
+    - id: st_footer
+      text_font: f_small
+      text_color: ${quiet}
+  on_boot:
+    - script.execute: render_focus
+
+  pages:
+    # ================================================================ 1 Focus
+    - id: page_focus
+      styles: st_page
+      widgets:
+        - arc:
+            id: arc_focus
+            x: 56
+            y: 80
+            width: 440
+            height: 440
+            min_value: 0
+            max_value: 1500
+            value: 1122
+            rotation: 270
+            start_angle: 0
+            end_angle: 360
+            adjustable: false
+            clickable: false
+            bg_opa: TRANSP
+            arc_width: 28
+            arc_color: ${track}
+            arc_rounded: false
+            indicator:
+              arc_width: 28
+              arc_color: ${focus_red}
+              arc_rounded: true
+            knob:
+              bg_opa: TRANSP
+              pad_all: 0
+        - label:
+            id: lbl_time
+            align_to: { id: arc_focus, align: CENTER, y: -14 }
+            text: "18:42"
+            text_font: f_timer
+            text_color: ${ink}
+        - label:
+            align_to: { id: arc_focus, align: CENTER, y: 66 }
+            text: "FOCUS"
+            text_letter_space: 3
+            text_color: ${quiet}
+        - label:
+            x: 560
+            y: 84
+            text: "WORKING ON"
+            text_letter_space: 3
+            text_color: ${quiet}
+        - label:
+            id: lbl_task
+            x: 560
+            y: 122
+            width: 408
+            long_mode: WRAP
+            text: "Write the bridge's config loader"
+            text_font: f_task
+            text_color: ${ink}
+            text_line_space: 4
+        - button:
+            id: btn_pause
+            x: 560
+            y: 432
+            width: 408
+            height: 88
+            radius: 20
+            bg_color: ${surface}
+            border_width: 1
+            border_color: ${border}
+            shadow_opa: TRANSP
+            pressed:
+              bg_color: ${border}
+            layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 12 }
+            widgets:
+              - label: { id: lbl_pause_icon, text: "\U0000E034", text_font: f_icon, text_color: "${ink}" }
+              - label: { id: lbl_pause, text: "Pause", text_font: f_button, text_color: "${ink}" }
+            on_click:
+              - lambda: id(paused) = !id(paused);
+              - script.execute: render_focus
+
+    # ================================================================ 2 Break
+    - id: page_break
+      styles: st_page
+      widgets:
+        - arc:
+            id: arc_break
+            x: 56
+            y: 80
+            width: 440
+            height: 440
+            min_value: 0
+            max_value: 300
+            value: 252
+            rotation: 270
+            start_angle: 0
+            end_angle: 360
+            adjustable: false
+            clickable: false
+            bg_opa: TRANSP
+            arc_width: 28
+            arc_color: ${track}
+            arc_rounded: false
+            indicator:
+              arc_width: 28
+              arc_color: ${break_green}
+              arc_rounded: true
+            knob:
+              bg_opa: TRANSP
+              pad_all: 0
+        - label:
+            id: lbl_break_time
+            align_to: { id: arc_break, align: CENTER, y: -14 }
+            text: "4:12"
+            text_font: f_timer
+            text_color: ${ink}
+        - label:
+            align_to: { id: arc_break, align: CENTER, y: 66 }
+            text: "BREAK"
+            text_letter_space: 3
+            text_color: ${break_green}
+        - label:
+            x: 560
+            y: 80
+            width: 408
+            long_mode: WRAP
+            text: "Stand up, stretch, refill your water."
+            text_font: f_h44
+            text_color: ${ink}
+        - obj:
+            x: 560
+            y: 208
+            width: 408
+            height: 150
+            radius: 20
+            bg_color: ${surface}
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { x: 26, y: 22, text: "UP NEXT · 10:30", text_font: f_small, text_color: "${quiet}", text_letter_space: 3 }
+              - label: { id: lbl_break_next, x: 26, y: 52, text: "Sprint planning", text_font: f_button, text_color: "${ink}" }
+              - label: { id: lbl_break_next_in, x: 26, y: 100, text: "Meeting in 26 min", text_font: f_small, text_color: "${amber}" }
+        # Shown only when allow_skip_break is set in the bridge config.
+        - button:
+            id: btn_skip_break
+            x: 560
+            y: 440
+            width: 408
+            height: 80
+            styles: st_ghost_button
+            border_color: ${border_dim}
+            layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 12 }
+            widgets:
+              - label: { text: "\U0000E01F", text_font: f_icon, text_color: "${ink_soft}" }
+              - label: { text: "Skip break", text_font: f_button, text_color: "${ink_soft}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
+
+    # ================================================================ 3 Agenda
+    - id: page_agenda
+      styles: st_page
+      on_swipe_left:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: page_tasks
+      widgets:
+        - label: { x: 48, y: 30, text: "Saturday, Dec 5", text_font: f_h32, text_color: "${ink}" }
+        - label: { id: lbl_agenda_clock, align: TOP_RIGHT, x: -48, y: 30, text: "10:04", text_font: f_h32, text_color: "${quiet}" }
+        # Hour labels and rules: 104 px per hour, timeline starts at y = 90.
+        - label: { x: 48, y: 77, text: "10:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { x: 48, y: 181, text: "11:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { x: 48, y: 285, text: "12:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { x: 48, y: 389, text: "13:00", text_font: f_small, text_color: "${quiet}" }
+        - label: { x: 48, y: 493, text: "14:00", text_font: f_small, text_color: "${quiet}" }
+        - obj: { x: 128, y: 90, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
+        - obj: { x: 128, y: 194, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
+        - obj: { x: 128, y: 298, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
+        - obj: { x: 128, y: 402, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
+        - obj: { x: 128, y: 506, width: 848, height: 1, bg_color: "${track}", border_width: 0, radius: 0, clickable: false }
+        # Five agenda slots; the bridge will position, colour and hide these.
+        - obj:
+            id: agenda_slot1
+            x: 140
+            y: 144
+            width: 836
+            height: 48
+            radius: 12
+            bg_color: ${amber_tint}
+            border_width: 1
+            border_color: ${amber}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, x: 18, text: "Sprint planning", text_font: f_item, text_color: "${ink}" }
+              - label: { align: RIGHT_MID, x: -18, text: "10:30 – 11:00 · meeting", text_font: f_small, text_color: "${amber_soft}" }
+        - obj:
+            id: agenda_slot2
+            x: 140
+            y: 196
+            width: 836
+            height: 152
+            radius: 12
+            bg_color: ${block_tint}
+            border_width: 1
+            border_color: ${block_blue}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: TOP_LEFT, x: 18, y: 12, text: "Deep work: focus bridge", text_font: f_item, text_color: "${ink}" }
+              - label: { align: TOP_RIGHT, x: -18, y: 13, text: "11:00 – 12:30", text_font: f_small, text_color: "${block_soft}" }
+        - obj:
+            id: agenda_slot3
+            x: 140
+            y: 352
+            width: 836
+            height: 48
+            radius: 12
+            bg_color: ${block_tint}
+            border_width: 1
+            border_color: ${block_blue}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, x: 18, text: "Lunch", text_font: f_item, text_color: "${ink}" }
+              - label: { align: RIGHT_MID, x: -18, text: "12:30 – 13:00", text_font: f_small, text_color: "${block_soft}" }
+        - obj:
+            id: agenda_slot4
+            x: 140
+            y: 404
+            width: 836
+            height: 48
+            radius: 12
+            bg_color: ${amber_tint}
+            border_width: 1
+            border_color: ${amber}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, x: 18, text: "Design review", text_font: f_item, text_color: "${ink}" }
+              - label: { align: RIGHT_MID, x: -18, text: "13:00 – 13:30 · meeting", text_font: f_small, text_color: "${amber_soft}" }
+        - obj:
+            id: agenda_slot5
+            x: 140
+            y: 456
+            width: 836
+            height: 48
+            radius: 12
+            bg_color: ${block_tint}
+            border_width: 1
+            border_color: ${block_blue}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, x: 18, text: "PR reviews", text_font: f_item, text_color: "${ink}" }
+              - label: { align: RIGHT_MID, x: -18, text: "13:30 – 14:00", text_font: f_small, text_color: "${block_soft}" }
+        # "Now" marker.
+        - obj: { id: agenda_now_line, x: 122, y: 96, width: 854, height: 3, bg_color: "${focus_red}", border_width: 0, radius: 0, clickable: false }
+        - obj: { id: agenda_now_dot, x: 116, y: 91, width: 13, height: 13, radius: 7, bg_color: "${focus_red}", border_width: 0, clickable: false }
+        # Footer: legend, page dots, swipe hint.
+        - obj: { x: 48, y: 553, width: 14, height: 14, radius: 4, bg_color: "${amber}", border_width: 0, clickable: false }
+        - label: { x: 70, y: 546, text: "Meeting", styles: st_footer }
+        - obj: { x: 168, y: 553, width: 14, height: 14, radius: 4, bg_color: "${block_blue}", border_width: 0, clickable: false }
+        - label: { x: 190, y: 546, text: "Time block", styles: st_footer }
+        - obj: { x: 488, y: 554, styles: st_dot_on }
+        - obj: { x: 506, y: 554, styles: st_dot }
+        - obj: { x: 524, y: 554, styles: st_dot }
+        - button:
+            align: BOTTOM_RIGHT
+            x: -36
+            y: -14
+            width: 220
+            height: 48
+            bg_opa: TRANSP
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { align: RIGHT_MID, text: "Swipe for tasks ›", styles: st_footer }
+            on_click:
+              - lvgl.page.show: page_tasks
+
+    # ================================================================ 4 Tasks
+    - id: page_tasks
+      styles: st_page
+      on_swipe_left:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: page_now_playing
+      on_swipe_right:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: page_agenda
+      widgets:
+        - label: { x: 48, y: 30, text: "Today's tasks", text_font: f_h32, text_color: "${ink}" }
+        - label: { align: TOP_RIGHT, x: -48, y: 36, text: "Tap one to start a Pomodoro", text_font: f_caption, text_color: "${quiet}" }
+        - button:
+            id: task_row1
+            x: 48
+            y: 90
+            width: 928
+            height: 74
+            radius: 14
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${row_border}
+            shadow_opa: TRANSP
+            pad_all: 0
+            pressed: { bg_color: "${surface}" }
+            widgets:
+              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Write the bridge's config loader", text_font: f_row, text_color: "${ink}" }
+              - label: { x: 22, y: 42, text: "heads-down · in progress", text_font: f_small, text_color: "${quiet}" }
+              - obj:
+                  x: 862
+                  y: 10
+                  width: 54
+                  height: 54
+                  radius: 27
+                  bg_color: ${red_tint}
+                  border_width: 0
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
+        - button:
+            id: task_row2
+            x: 48
+            y: 174
+            width: 928
+            height: 74
+            radius: 14
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${row_border}
+            shadow_opa: TRANSP
+            pad_all: 0
+            pressed: { bg_color: "${surface}" }
+            widgets:
+              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Review PR: TLS context for MQTT client", text_font: f_row, text_color: "${ink}" }
+              - label: { x: 22, y: 42, text: "Bitbucket · waiting on you", text_font: f_small, text_color: "${quiet}" }
+              - obj:
+                  x: 862
+                  y: 10
+                  width: 54
+                  height: 54
+                  radius: 27
+                  bg_color: ${red_tint}
+                  border_width: 0
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Review PR: TLS context for MQTT client" }
+        - button:
+            id: task_row3
+            x: 48
+            y: 258
+            width: 928
+            height: 74
+            radius: 14
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${row_border}
+            shadow_opa: TRANSP
+            pad_all: 0
+            pressed: { bg_color: "${surface}" }
+            widgets:
+              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Update sprint ticket estimates", text_font: f_row, text_color: "${ink}" }
+              - label: { x: 22, y: 42, text: "Jira · due today", text_font: f_small, text_color: "${quiet}" }
+              - obj:
+                  x: 862
+                  y: 10
+                  width: 54
+                  height: 54
+                  radius: 27
+                  bg_color: ${red_tint}
+                  border_width: 0
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Update sprint ticket estimates" }
+        - button:
+            id: task_row4
+            x: 48
+            y: 342
+            width: 928
+            height: 74
+            radius: 14
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${row_border}
+            shadow_opa: TRANSP
+            pad_all: 0
+            pressed: { bg_color: "${surface}" }
+            widgets:
+              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Issue Mosquitto cert from internal CA", text_font: f_row, text_color: "${ink}" }
+              - label: { x: 22, y: 42, text: "homelab · phase 0", text_font: f_small, text_color: "${quiet}" }
+              - obj:
+                  x: 862
+                  y: 10
+                  width: 54
+                  height: 54
+                  radius: 27
+                  bg_color: ${red_tint}
+                  border_width: 0
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Issue Mosquitto cert from internal CA" }
+        - button:
+            id: task_row5
+            x: 48
+            y: 426
+            width: 928
+            height: 74
+            radius: 14
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${row_border}
+            shadow_opa: TRANSP
+            pad_all: 0
+            pressed: { bg_color: "${surface}" }
+            widgets:
+              - label: { x: 22, y: 8, width: 820, long_mode: DOT, text: "Reply to design review comments", text_font: f_row, text_color: "${ink}" }
+              - label: { x: 22, y: 42, text: "Jira · due tomorrow", text_font: f_small, text_color: "${quiet}" }
+              - obj:
+                  x: 862
+                  y: 10
+                  width: 54
+                  height: 54
+                  radius: 27
+                  bg_color: ${red_tint}
+                  border_width: 0
+                  pad_all: 0
+                  clickable: false
+                  widgets:
+                    - label: { align: CENTER, text: "\U0000E037", text_font: f_icon_sm, text_color: "${focus_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Reply to design review comments" }
+        # Footer
+        - button:
+            align: BOTTOM_LEFT
+            x: 36
+            y: -14
+            width: 160
+            height: 48
+            bg_opa: TRANSP
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { align: LEFT_MID, text: "‹ Agenda", styles: st_footer }
+            on_click:
+              - lvgl.page.show: page_agenda
+        - obj: { x: 488, y: 554, styles: st_dot }
+        - obj: { x: 506, y: 554, styles: st_dot_on }
+        - obj: { x: 524, y: 554, styles: st_dot }
+        - button:
+            align: BOTTOM_RIGHT
+            x: -36
+            y: -14
+            width: 200
+            height: 48
+            bg_opa: TRANSP
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { align: RIGHT_MID, text: "Now playing ›", styles: st_footer }
+            on_click:
+              - lvgl.page.show: page_now_playing
+
+    # ================================================================ 5 Now playing
+    - id: page_now_playing
+      styles: st_page
+      on_swipe_right:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: page_tasks
+      widgets:
+        # Album art placeholder (the real one comes from an online_image).
+        - obj:
+            id: np_art
+            x: 48
+            y: 40
+            width: 420
+            height: 420
+            radius: 20
+            bg_color: ${art_bg}
+            border_width: 1
+            border_color: ${art_border}
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: CENTER, y: -18, text: "\U0000E405", text_font: f_icon_xl, text_color: "0x5B6575" }
+              - label: { align: CENTER, y: 46, text: "Album art", text_font: f_small, text_color: "${quiet}" }
+        # Player picker
+        - button:
+            id: np_player
+            x: 516
+            y: 40
+            height: 48
+            width: SIZE_CONTENT
+            radius: 24
+            bg_color: ${row}
+            border_width: 1
+            border_color: ${border}
+            shadow_opa: TRANSP
+            pad_left: 18
+            pad_right: 14
+            layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 10 }
+            widgets:
+              - label: { text: "\U0000E32D", text_font: f_icon_sm, text_color: "${violet}" }
+              - label: { id: lbl_np_player, text: "Desk speakers", text_font: f_small, text_color: "${ink}" }
+              - label: { text: "\U0000E5CF", text_font: f_icon_sm, text_color: "${quiet}" }
+        - label: { align: TOP_RIGHT, x: -48, y: 52, text: "Music Assistant", text_font: f_small, text_color: "${quiet}" }
+        # Track
+        - label: { id: lbl_np_title, x: 516, y: 146, width: 460, long_mode: DOT, text: "Low Light", text_font: f_h44, text_color: "${ink}" }
+        - label: { id: lbl_np_artist, x: 516, y: 202, width: 460, long_mode: DOT, text: "The Night Shift", text_font: f_body, text_color: "${ink_soft}" }
+        - label: { id: lbl_np_album, x: 516, y: 242, width: 460, long_mode: DOT, text: "Desk Sessions", text_font: f_small, text_color: "${quiet}" }
+        # Progress
+        - slider:
+            id: np_progress
+            x: 526
+            y: 304
+            width: 440
+            height: 8
+            min_value: 0
+            max_value: 245
+            value: 102
+            bg_color: ${track}
+            bg_opa: COVER
+            radius: 4
+            indicator: { bg_color: "${violet}", radius: 4 }
+            knob: { bg_color: "${ink}", pad_all: 6, radius: 10 }
+        - label: { x: 516, y: 326, text: "1:42", text_font: f_small, text_color: "${quiet}" }
+        - label: { align: TOP_RIGHT, x: -48, y: 326, text: "4:05", text_font: f_small, text_color: "${quiet}" }
+        # Transport controls, centred on the right column (x = 746).
+        - button:
+            x: 594
+            y: 380
+            width: 72
+            height: 72
+            styles: st_ghost_button
+            radius: 36
+            widgets:
+              - label: { align: CENTER, text: "\U0000E045", text_font: f_icon_lg, text_color: "${ink}" }
+        - button:
+            id: np_play
+            x: 698
+            y: 368
+            width: 96
+            height: 96
+            radius: 48
+            bg_color: ${ink}
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { id: lbl_np_play, align: CENTER, text: "\U0000E034", text_font: f_icon_lg, text_color: "${bg}" }
+            on_click:
+              - lambda: id(music_playing) = !id(music_playing);
+              - lvgl.label.update:
+                  id: lbl_np_play
+                  text: !lambda 'return id(music_playing) ? std::string("\U0000E034") : std::string("\U0000E037");'
+        - button:
+            x: 826
+            y: 380
+            width: 72
+            height: 72
+            styles: st_ghost_button
+            radius: 36
+            widgets:
+              - label: { align: CENTER, text: "\U0000E044", text_font: f_icon_lg, text_color: "${ink}" }
+        # Volume
+        - label: { x: 516, y: 492, text: "\U0000E050", text_font: f_icon_sm, text_color: "${quiet}" }
+        - slider:
+            id: np_volume
+            x: 566
+            y: 503
+            width: 352
+            height: 8
+            min_value: 0
+            max_value: 100
+            value: 65
+            bg_color: ${track}
+            bg_opa: COVER
+            radius: 4
+            indicator: { bg_color: "${ink_soft}", radius: 4 }
+            knob: { bg_color: "${ink}", pad_all: 8, radius: 12 }
+            on_value:
+              - lvgl.label.update:
+                  id: lbl_np_volume
+                  text: !lambda 'return std::to_string((int) x);'
+        - label: { id: lbl_np_volume, align: TOP_RIGHT, x: -48, y: 492, text: "65", text_font: f_small, text_color: "${quiet}" }
+        # Footer
+        - button:
+            align: BOTTOM_LEFT
+            x: 36
+            y: -14
+            width: 140
+            height: 48
+            bg_opa: TRANSP
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { align: LEFT_MID, text: "‹ Tasks", styles: st_footer }
+            on_click:
+              - lvgl.page.show: page_tasks
+        - obj: { x: 488, y: 554, styles: st_dot }
+        - obj: { x: 506, y: 554, styles: st_dot }
+        - obj: { x: 524, y: 554, styles: st_dot_on }
+
+    # ================================================================ 6 Meeting soon
+    - id: page_meeting_soon
+      styles: st_page
+      widgets:
+        - obj: { x: 0, y: 0, width: 1024, height: 12, radius: 0, bg_color: "${amber}", border_width: 0, clickable: false }
+        - label: { x: 56, y: 48, text: "MEETING SOON", text_font: f_item, text_color: "${amber}", text_letter_space: 4 }
+        - label: { id: lbl_meeting_title, x: 56, y: 82, width: 560, long_mode: DOT, text: "Sprint planning", text_font: f_h64, text_color: "${ink}" }
+        - label: { id: lbl_meeting_time, x: 56, y: 166, text: "10:30 – 11:00", text_font: f_body, text_color: "${quiet}" }
+        - label: { align: TOP_RIGHT, x: -56, y: 52, text: "STARTS IN", text_font: f_caption, text_color: "${quiet}", text_letter_space: 3 }
+        - label: { id: lbl_meeting_countdown, align: TOP_RIGHT, x: -56, y: 76, text: "4:52", text_font: f_count, text_color: "${amber}" }
+        - obj:
+            x: 56
+            y: 300
+            width: 912
+            height: 68
+            radius: 18
+            bg_color: ${surface}
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            scrollable: false
+            widgets:
+              - label: { align: LEFT_MID, x: 22, text: "\U0000E8B5", text_font: f_icon, text_color: "${focus_red}" }
+              - label: { id: lbl_meeting_running, align: LEFT_MID, x: 70, width: 820, long_mode: DOT, text: "Pomodoro running: Write the bridge's config loader · 6:10 left", text_font: f_body, text_color: "${ink_soft}" }
+        - button:
+            x: 56
+            y: 464
+            width: 594
+            height: 92
+            radius: 20
+            bg_color: ${amber}
+            border_width: 0
+            shadow_opa: TRANSP
+            widgets:
+              - label: { align: CENTER, text: "Pause for meeting", text_font: f_h32, text_color: "${on_amber}" }
+            on_click:
+              - lambda: id(paused) = true;
+              - script.execute: render_focus
+              - lvgl.page.show: page_agenda
+        - button:
+            x: 670
+            y: 464
+            width: 298
+            height: 92
+            styles: st_ghost_button
+            widgets:
+              - label: { align: CENTER, text: "Not now", text_font: f_button, text_color: "${ink}" }
+            on_click:
+              - lvgl.page.show: page_focus
+
+    # ================================================================ 7 After meeting
+    - id: page_after
+      styles: st_page
+      widgets:
+        - label: { x: 56, y: 50, text: "\U0000E5CA", text_font: f_icon, text_color: "${break_green}" }
+        - label: { x: 100, y: 54, text: "Sprint planning ended · paused session closed", text_font: f_caption, text_color: "${quiet}" }
+        - obj:
+            x: 56
+            y: 160
+            width: 912
+            height: 260
+            styles: st_panel
+            clickable: false
+            scrollable: false
+            layout: { type: FLEX, flex_flow: COLUMN, flex_align_main: CENTER, flex_align_cross: START, flex_align_track: START, pad_row: 14 }
+            widgets:
+              - label: { text: "Start a new Pomodoro on", text_font: f_prompt, text_color: "${ink_soft}" }
+              - label: { id: lbl_after_task, width: 912, long_mode: WRAP, text: "Write the bridge's config loader?", text_font: f_h64, text_color: "${ink}" }
+              - label: { text: "25 min focus · 2 Pomodoros done today", text_font: f_body, text_color: "${quiet}" }
+        - button:
+            x: 56
+            y: 464
+            width: 594
+            height: 92
+            radius: 20
+            bg_color: ${focus_red}
+            border_width: 0
+            shadow_opa: TRANSP
+            layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 12 }
+            widgets:
+              - label: { text: "\U0000E037", text_font: f_icon, text_color: "${on_red}" }
+              - label: { text: "Yes, start", text_font: f_h32, text_color: "${on_red}" }
+            on_click:
+              - script.execute: { id: start_pomodoro, task: "Write the bridge's config loader" }
+        - button:
+            x: 670
+            y: 464
+            width: 298
+            height: 92
+            styles: st_ghost_button
+            widgets:
+              - label: { align: CENTER, text: "No, show agenda", text_font: f_button, text_color: "${ink}" }
+            on_click:
+              - lvgl.page.show: page_agenda
+
+    # ================================================================ 9 Disconnected
+    - id: page_disconnected
+      styles: st_page
+      bg_color: ${bg_offline}
+      on_swipe_left:
+        - lambda: lv_indev_wait_release(lv_indev_active());
+        - lvgl.page.show: page_now_playing
+      widgets:
+        - obj:
+            align: TOP_MID
+            y: 110
+            width: 140
+            height: 140
+            radius: 70
+            bg_color: 0x171B22
+            border_width: 0
+            pad_all: 0
+            clickable: false
+            widgets:
+              - label: { align: CENTER, text: "\U0000E16F", text_font: f_icon_xl, text_color: "${quiet}" }
+        - label: { align: TOP_MID, y: 280, text: "Bridge offline", text_font: f_h64, text_color: "${ink}" }
+        - label:
+            align: TOP_MID
+            y: 374
+            width: 700
+            long_mode: WRAP
+            text_align: CENTER
+            text: "The focus bridge isn't connected. This screen updates as soon as it's back. Swipe for Now playing."
+            text_font: f_body
+            text_color: ${quiet}
+            text_line_space: 6

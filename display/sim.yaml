@@ -1,0 +1,58 @@
+# Desktop simulator: renders the real UI in a window on macOS or Linux.
+#
+#   brew install sdl2   # or sdl2-compat; plus Xcode command-line tools
+#   esphome run sim.yaml
+#
+# Mouse clicks act as touches; click-and-drag sideways to swipe.
+# The small "next screen" pill at the top steps through every page, since
+# the mode pages normally only appear when the bridge switches to them.
+
+esphome:
+  name: heads-down-sim
+  friendly_name: heads-down (simulator)
+
+host:
+
+logger:
+  level: INFO
+
+display:
+  - platform: sdl
+    id: sim_display
+    auto_clear_enabled: false
+    update_interval: never
+    dimensions:
+      width: 1024
+      height: 600
+
+touchscreen:
+  - platform: sdl
+    id: sim_touch
+
+packages:
+  ui: !include ui.yaml
+
+# Simulator-only overlay, drawn above every page.
+lvgl:
+  top_layer:
+    widgets:
+      - button:
+          id: sim_next_page
+          align: TOP_MID
+          y: 16
+          width: 180
+          height: 32
+          radius: 16
+          bg_color: 0x000000
+          bg_opa: 60%
+          border_width: 1
+          border_color: 0x39424F
+          shadow_opa: TRANSP
+          widgets:
+            - label:
+                align: CENTER
+                text: "sim: next screen ›"
+                text_font: f_small
+                text_color: 0x9AA3AE
+          on_click:
+            - lvgl.page.next:
