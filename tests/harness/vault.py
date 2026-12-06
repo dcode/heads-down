@@ -35,6 +35,13 @@ class TempVault:
             fields["timeblocks"] = timeblocks
         return self._write(f"Daily/{date}.md", fields)
 
+    def write_task(self, relative: str, text: str) -> Path:
+        """Write a Task note verbatim, so a test controls its formatting, comments and body."""
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
     def _write(self, relative: str, fields: dict[str, Any]) -> Path:
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -97,7 +97,8 @@ Command that does not fit the current Mode and republishes the State.
 
 `{v, kind, started_at, ended_at, task_id}`, with `task_id` null for a Break. Sent by the display
 when a countdown ran out while the Link was not `live`. The Bridge records it itself if TaskNotes
-has no Session for that interval (see the open question in the roadmap).
+has no Session for that interval, as a marked time entry on the Task note (see DESIGN.md). A Break
+is acknowledged and ignored. The message needs no change: the Task and the exact interval identify it.
 
 ## Decisions
 
