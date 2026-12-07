@@ -108,7 +108,9 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
 - **Display recovery.** When the Link returns to `live`, a State from before the loss whose
   running countdown has already run out is not shown (the display stays on `disconnected`) until a
-  fresh State arrives, so a finished Pomodoro never sits at 0:00. The display also remembers when a
+  fresh State arrives, so a finished Pomodoro never sits at 0:00. Over MQTT a State is a sign of
+  life as of its own `sent_at`, so the retained State resent on reconnect never makes a dead
+  Bridge look live (see "Desktop app" and CONTRACT.md). The display also remembers when a
   countdown first started, as the interval start for its Finished message, because `ends_at`
   moves on a pause and resume.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
@@ -231,8 +233,37 @@ unchanged and depends on the Bridge package, never the other way round.
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
   A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
-  QoS and retain rules. For now the app sends them whenever it is connected; disabling them unless
-  the Link is live comes with the Link rules (#23).
+  QoS and retain rules. Pause, Resume and `start_pomodoro` are disabled on screen and dropped by
+  `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and `not_now` go out whenever
+  the broker connection is up. The board drops all six while the Link is not `live`. The app
+  follows the spec (story 17), which names only the three that start or stop a timer: the other
+  three cannot make the app and TaskNotes disagree, and the Bridge ignores one that no longer
+  fits. Any Command is dropped with a warning while the broker connection is down, since it
+  would be stale (older than the staleness timeout) by the time it arrived.
+- **The Link** is judged by `Display` from the app's broker connection, the retained Bridge status
+  and the last sign of life, by the rules in [CONTRACT.md](CONTRACT.md#display-rules), which
+  this ticket (#23) wrote down from the board's UI. With nothing counting down and the Link not
+  `live`, the disconnected Page shows a clock, the date and a banner; a corner indicator shows on
+  every Page. `DeskApp` reconnects every 5 s after the broker connection is lost or refused, so
+  sleep and network changes need no action. The real client (`aiomqtt`) raises `MqttError` when
+  the connection drops and can be entered again; the tests use a client that can lose its
+  connection and refuse to reconnect (`desk/tests/desk_harness.py`).
+- **A State counts as a sign of life at its `sent_at`, not at its arrival.** Over MQTT the broker
+  resends the retained State on every reconnect, and a persistent session delivers the States
+  held while the app was away. The board's rule (any State arriving marks the Bridge heard and the
+  State fresh) would then show a silently dead Bridge's old State as live, with an expired
+  countdown at 0:00, for up to the keepalive before its will arrives. Judging by `sent_at` works
+  because the Bridge republishes the State every heartbeat with a fresh `sent_at`, needs nothing
+  new on the wire, and covers both the retained and the queued States. It was chosen over
+  ignoring messages with the MQTT retain flag, which the contract's client protocol does not
+  carry, which the board may not see, and which would not cover queued States. It assumes the
+  display's and the Bridge's clocks agree within the staleness timeout, as Command `sent_at`
+  already does. An old State is still taken in, so its countdown keeps running if it has not
+  ended; it just does not make the Link live. After such a reconnect the Link reads `stale`
+  ("Bridge not responding"), not `offline`, which is accurate: the broker is reachable and no
+  `offline` status has arrived.
+- **No State yet** shows the disconnected Page, as on the board, with the banner reading "Waiting
+  for the Bridge" once the Link is live; the skeleton's separate waiting Page is gone.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
   checked by hand.

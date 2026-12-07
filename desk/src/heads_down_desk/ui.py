@@ -12,7 +12,7 @@ from nicegui import app, ui
 from nicegui.binding import BindableProperty
 
 from heads_down.contract import CommandName
-from heads_down_desk.display import Page, Screen
+from heads_down_desk.display import LINK_TEXT, Link, Page, Screen
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -24,12 +24,16 @@ HEIGHT = 600
 
 # The board's palette (display/ui.yaml).
 BG = "#0E1116"
+BG_OFFLINE = "#0B0D11"
 SURFACE = "#1A1F27"
 BORDER = "#39424F"
 TRACK = "#222933"
 INK = "#E8EAED"
 QUIET = "#9AA3AE"
 FOCUS_RED = "#F2674A"
+AMBER = "#F5A524"
+AMBER_SOFT = "#F5C46B"
+AMBER_TINT = "#3A2A0B"
 
 CSS = f"""
 html, body {{ margin: 0; height: 100%; overflow: hidden; background: {BG}; }}
@@ -56,10 +60,14 @@ class Shown:
     control = BindableProperty()
     control_label = BindableProperty()
     control_icon = BindableProperty()
+    live = BindableProperty()
+    link_text = BindableProperty()
+    clock = BindableProperty()
+    date = BindableProperty()
 
     def __init__(self) -> None:
-        """Start on the waiting Page."""
-        self.show(Screen(Page.WAITING))
+        """Start on the disconnected Page, with the Link offline."""
+        self.show(Screen(Page.DISCONNECTED, link=Link.OFFLINE))
 
     def show(self, screen: Screen) -> None:
         """Take a new Screen; bound elements update straight away."""
@@ -71,6 +79,10 @@ class Shown:
         self.control = control
         self.control_label = CONTROL_LABELS[control]
         self.control_icon = CONTROL_ICONS[control]
+        self.live = screen.link is Link.LIVE
+        self.link_text = LINK_TEXT[screen.link]
+        self.clock = screen.clock
+        self.date = screen.date
 
 
 def _page(shown: Shown, page: Page) -> ui.element:
@@ -82,11 +94,47 @@ def _page(shown: Shown, page: Page) -> ui.element:
     )
 
 
-def _waiting(shown: Shown, _desk: DeskApp) -> None:
-    with _page(shown, Page.WAITING):
-        ui.label("Waiting for the Bridge").classes("at caption").style(
-            f"left: 0; top: 280px; width: {WIDTH}px; text-align: center"
+def _disconnected(shown: Shown, _desk: DeskApp) -> None:
+    with _page(shown, Page.DISCONNECTED).style(f"background: {BG_OFFLINE}"):
+        ui.label().classes("at").mark("clock").style(
+            f"left: 0; top: 90px; width: {WIDTH}px; text-align: center; font-size: 150px;"
+            " font-weight: 700; line-height: 1"
+        ).bind_text_from(shown, "clock")
+        ui.label().classes("at").style(
+            f"left: 0; top: 270px; width: {WIDTH}px; text-align: center; font-size: 32px;"
+            f" font-weight: 700; color: {QUIET}"
+        ).bind_text_from(shown, "date")
+        with (
+            ui.row()
+            .classes("at items-center justify-center no-wrap")
+            .style(
+                f"left: 192px; top: 360px; width: 640px; height: 96px; border-radius: 20px;"
+                f" background: {AMBER_TINT}; border: 1px solid {AMBER}; color: {AMBER_SOFT}"
+            )
+        ):
+            ui.icon("link_off").style(f"font-size: 44px; color: {AMBER}")
+            ui.label().style("font-size: 44px; font-weight: 700").bind_text_from(shown, "link_text")
+        ui.label("This screen updates as soon as the Bridge is back.").classes("at").style(
+            f"left: 162px; top: 484px; width: 700px; text-align: center; font-size: 28px;"
+            f" color: {QUIET}"
         )
+
+
+def _link_badge(shown: Shown) -> None:
+    """The corner indicator, on top of every Page whenever the Link is not live."""
+    with (
+        ui.row()
+        .classes("at items-center no-wrap")
+        .mark("link")
+        .style(
+            f"right: 12px; top: 6px; height: 34px; padding: 0 14px; gap: 6px;"
+            f" border-radius: 17px; background: {AMBER_TINT}; border: 1px solid {AMBER};"
+            f" color: {AMBER_SOFT}; font-size: 22px; z-index: 10"
+        )
+        .bind_visibility_from(shown, "live", backward=lambda live: not live)
+    ):
+        ui.icon("link_off").style(f"font-size: 26px; color: {AMBER}")
+        ui.label().bind_text_from(shown, "link_text")
 
 
 def _placeholder(shown: Shown, _desk: DeskApp) -> None:
@@ -130,10 +178,11 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
             )
             .bind_text_from(shown, "control_label")
             .bind_icon_from(shown, "control_icon")
+            .bind_enabled_from(shown, "live")
         )
 
 
-PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (_waiting, _placeholder, _focus)
+PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (_disconnected, _placeholder, _focus)
 """Builders for every Page; each draws its Page, visible only while it is current."""
 
 
@@ -155,5 +204,6 @@ def install(desk: DeskApp) -> Callable[[], None]:
         with ui.element("div").classes("canvas"):
             for build in PAGES:
                 build(shown, desk)
+            _link_badge(shown)
 
     return root

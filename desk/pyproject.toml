@@ -7,6 +7,7 @@ authors = [{ name = "Derek Ditch", email = "dcode@users.noreply.github.com" }]
 license = "AGPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
+    "aiomqtt>=2.5.1",
     "heads-down",
     "nicegui[native]>=4.1",
 ]

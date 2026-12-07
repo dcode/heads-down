@@ -587,12 +587,14 @@ docs = [{ name = "zensical", specifier = ">=0.1.5" }]
 name = "heads-down-desk"
 source = { editable = "desk" }
 dependencies = [
+    { name = "aiomqtt" },
     { name = "heads-down" },
     { name = "nicegui", extra = ["native"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "aiomqtt", specifier = ">=2.5.1" },
     { name = "heads-down", editable = "." },
     { name = "nicegui", extras = ["native"], specifier = ">=4.1" },
 ]

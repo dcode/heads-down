@@ -33,7 +33,8 @@ in `src/heads_down/contract.py`; this document is the reference for the wire for
 | staleness timeout | 30 s | The Link is `stale` when no State or heartbeat arrived in this time |
 
 All three are configurable; the constants in `contract.py` are the defaults. The display derives
-the Link from these topics (see Link in the glossary); the Link is never sent on the wire.
+the Link from these topics (see [Display rules](#display-rules)); the Link is never sent on the
+wire.
 
 ## Conventions
 
@@ -93,8 +94,9 @@ not `live`. It is in the schema so the display can reuse the same types.
 | `skip_break` | forbidden | End the Break early and return to `idle`; honored only when the Bridge's `allow_skip_break` option is on |
 | `not_now` | forbidden | Dismiss the Break-in: leave `meeting-soon` for that Meeting and leave the Pomodoro as it is |
 
-Pause, Resume and `start_pomodoro` are only sent while the Link is `live`. The Bridge ignores a
-Command that does not fit the current Mode and republishes the State.
+Pause, Resume and `start_pomodoro` are only sent while the Link is `live` (see
+[Display rules](#indicator-and-controls)). The Bridge ignores a Command that does not fit the
+current Mode and republishes the State.
 
 `skip_break` was added after v1 shipped; it is additive, so older Bridges simply ignore it. The
 display shows its Skip break button only while the State has `skip_break_allowed`.
@@ -116,6 +118,93 @@ resuming moves `ends_at`. The State carries no start time, so the display rememb
 first State of a countdown (the same kind, Task and `duration_s` keeps it across a pause and
 resume). A display that first sees a countdown after a pause has no earlier start to remember and
 derives one from what that State says; the Bridge's overlap check tolerates that.
+
+## Display rules
+
+What every display does with the topics above. Each display implements these itself (the board in
+`display/ui.yaml`, the desktop app in `heads_down_desk.display`); this section is what keeps them in
+step. Times are the display's own clock; the rules are re-evaluated at least once a second.
+
+### The Link
+
+Three inputs:
+
+- **broker up**: the display's own broker connection. Down at start.
+- **Bridge online**: the retained `focus/desk/bridge`. `offline` makes it false; `online`, or no
+  status at all (nothing retained, or an empty payload), makes it true.
+- **last heard**: when the Bridge was last heard from. None at start.
+
+```text
+link = offline  if not broker up, or not Bridge online, or last heard is None
+       stale    if now - last heard > staleness timeout   (strictly greater)
+       live     otherwise
+```
+
+- A **heartbeat** is heard at its arrival.
+- A **State** is heard at its own `sent_at` (or now, if `sent_at` is in the future), never at its
+  arrival. The Bridge republishes the State with a fresh `sent_at` every heartbeat, so a live
+  Bridge keeps this within the timeout. A State that is older than the timeout when it arrives
+  therefore never makes the Link live: this covers the retained State the broker resends on every
+  (re)subscribe and the QoS 1 States held for a persistent session, which may come from a Bridge
+  that has since died without its will reaching the broker yet (after the display slept, for
+  example). Such a State is still taken in, so a countdown it carries can keep running; it just
+  is not a sign of life. The display's and the Bridge's clocks must agree within the timeout,
+  which the Bridge already assumes for a Command's `sent_at`.
+- Last heard only moves forward: an older `sent_at` never replaces a later sign of life.
+- When the broker connection comes back, and when the Bridge status goes from `offline` to
+  `online`, last heard is reset to None: the Link stays `offline` until a new sign of life.
+- The display reconnects to the broker by itself after the connection is lost or refused.
+
+### Fresh State and the disconnected fallback
+
+A State is **fresh** if the Link was `live` when it was taken in and has stayed `live` since. Any
+moment the Link is not `live` makes the current State not fresh.
+
+```text
+counting = the State's timer is running and ends_at > now
+expired  = the State's timer is running and ends_at <= now
+shown    = counting or (link is live and (fresh or not expired))
+```
+
+When the State is not shown, or there is no State yet, the display shows the `disconnected` Mode: a
+clock with the date and a banner. Otherwise it shows the State's Mode. So:
+
+- A running countdown keeps its Page through a Link loss, including `meeting-soon` with a running
+  Pomodoro, until it ends; then the display falls back to `disconnected`.
+- A paused timer is not counting: a paused Pomodoro gives way to `disconnected` when the Link is
+  lost.
+- After the Link recovers, a State from before the loss whose countdown has run out is not shown
+  until a fresh State arrives, so a finished Pomodoro never sits at 0:00. A countdown that runs
+  out while the Link stays `live` shows 0:00 until the Bridge's next State.
+
+### Indicator and controls
+
+- Whenever the Link is not `live`, every Page carries a corner indicator: "Bridge not responding"
+  for `stale`, "Bridge offline" for `offline`. The `disconnected` banner says the same.
+- `pause`, `resume` and `start_pomodoro` are sent only while the Link is `live`; their controls
+  (Pause, Resume, "Pause for meeting", "Yes, start", Task rows) are disabled or hidden otherwise.
+  A display may send `dismiss`, `skip_break` and `not_now` whenever it is connected: they cannot
+  make the display and TaskNotes disagree, and the Bridge ignores one that no longer fits. (The
+  board drops all six while the Link is not `live`; both are within this rule.)
+- "Pause for meeting" is shown only while the `meeting-soon` timer is running and the Link is
+  `live`. Skip break is shown only while `skip_break_allowed`. On `after-meeting`, the offer and
+  "Yes, start" are shown only when the State has a `task`.
+
+### Pages
+
+The display changes Page only when the Mode it shows changes, so a Page chosen within `idle` (or
+`disconnected`) stays put across State updates. `idle` opens on its agenda Page.
+
+### When Finished is sent
+
+A display sends Finished when, while the Link is not `live`, the State's running timer has
+`ends_at <= now`, at most once per countdown (once per `ends_at`). `ended_at` is `ends_at`, not the
+moment it was noticed; `task_id` is the State's Task for a Pomodoro and null for a Break.
+
+`started_at` is remembered per countdown. A State with no timer forgets it. A State whose timer has
+the same `kind`, Task and `duration_s` as the previous State's keeps it. Otherwise it is derived
+from that State: `ends_at - duration_s` for a running timer, `now - (duration_s - remaining_s)` for
+a paused one.
 
 ## Decisions
 

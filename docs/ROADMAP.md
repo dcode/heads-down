@@ -11,7 +11,7 @@ Last updated: 2026-12-07
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus Page so far. Nothing has run against a real TaskNotes,
+  focus Page and judges the Link so far. Nothing has run against a real TaskNotes,
   broker or board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
@@ -50,6 +50,11 @@ Last updated: 2026-12-07
       (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
       id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
       NiceGUI's simulated user with the harness broker and fake clock
+- [x] Desktop app Link (#23, part of #17): live, stale and offline judged in the app, the corner
+      indicator, Pause, Resume and start disabled unless live, the disconnected clock with a
+      banner, and reconnecting after a lost broker or sleep. A State is a sign of life as of its
+      `sent_at`, so the retained State resent on reconnect never shows a dead Bridge as live. The
+      display rules only the board's UI stated are now in CONTRACT.md ("Display rules")
 
 ## Confirm against the real thing
 
@@ -67,6 +72,11 @@ environment. Give the exact command to run, and tick each one when it is checked
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
       from the window. Checked so far only headless: the page served on loopback, and the app's
       MQTT client against the fake broker over TLS.
+- [ ] The desktop app reconnects after the Mac sleeps: with the app connected to the fake broker
+      and the Bridge running, sleep the Mac for a minute, wake it, and check that the indicator
+      clears within about 20 s (keepalive, then the 5 s retry) without touching the app. Also stop
+      the Bridge with `kill -9` and check that "Bridge not responding" then "Bridge offline" show
+      while a running Pomodoro keeps counting.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
