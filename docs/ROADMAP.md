@@ -3,7 +3,7 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Where things stand
 
@@ -24,6 +24,8 @@ Last updated: 2026-12-06
 - [x] Display UI: all eight LVGL pages at 1024 × 600 with sample data
 - [x] Desktop simulator and the `python -m heads_down.sim` launcher
 - [x] Fake broker (`hatch run sim-broker`) so the real Bridge can drive the simulator
+- [x] Fake broker serves several MQTT clients: topic routing, retained messages on subscribe,
+      last wills and persistent sessions, so a second display can share it (#18, part of #17)
 - [x] Documentation site (Zensical, `docs/site`) with screenshots captured from the simulator
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)

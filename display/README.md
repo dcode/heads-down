@@ -116,3 +116,6 @@ hatch run sim
 `mqtt-password` from the keychain; the fake broker accepts any value, so keep an existing one and
 otherwise run `keyring set heads-down mqtt-password`. The Bridge works on your real vault and
 TaskNotes, so taps in the simulator start and pause real Pomodoros.
+
+Other MQTT clients can connect to the same port alongside the Bridge, such as a second display
+with its own client id, using the same CA file and any user name and password.

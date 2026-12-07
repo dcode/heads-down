@@ -5,8 +5,11 @@ connects to over MQTT, and it hands what the Bridge publishes to the simulator o
 (and the simulator's Commands back to the Bridge). Unlike ``sim_bridge``, nothing here decides a
 Mode: the real Bridge does.
 
-It is a stand-in for one Bridge and one display, not a general broker: it accepts any user name
-and password and listens on the loopback interface only.
+Other MQTT clients, such as a second display, can connect at the same time: messages are routed
+by topic, retained messages arrive on subscribe, last wills are published and a persistent session
+holds QoS 1 messages while its client is away. It is still a stand-in, not a general broker: it
+accepts any user name and password, serves QoS 2 as QoS 1, never retransmits and listens on the
+loopback interface only.
 
 Usage::
 
@@ -20,7 +23,7 @@ import subprocess
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -29,6 +32,7 @@ from heads_down.contract import (
     COMMAND_TOPIC,
     FINISHED_TOPIC,
     HEARTBEAT_S,
+    HEARTBEAT_TOPIC,
     STATE_TOPIC,
     ContractError,
     parse_command,
@@ -83,100 +87,184 @@ def _clock() -> datetime:
     return datetime.now(UTC)
 
 
+def matches(topic_filter: str, topic: str) -> bool:
+    """Say whether a topic filter, with ``+`` and ``#`` wildcards, matches a topic."""
+    filters, levels = topic_filter.split("/"), topic.split("/")
+    for at, level in enumerate(filters):
+        if level == "#":
+            return True
+        if at >= len(levels) or level not in {"+", levels[at]}:
+            return False
+    return len(filters) == len(levels)
+
+
+@dataclass(frozen=True, slots=True)
+class _Connect:
+    client_id: str
+    clean: bool
+    keepalive: int
+    will: tuple[str, bytes, int, bool] | None
+
+
+@dataclass
+class _Session:
+    """What the broker keeps for one client id: its subscriptions and, while away, its messages."""
+
+    subscriptions: dict[str, int] = field(default_factory=dict)
+    writer: asyncio.StreamWriter | None = None
+    backlog: list[tuple[str, bytes]] = field(default_factory=list)
+    packet_id: int = 0
+
+    def granted(self, topic: str) -> int | None:
+        """The highest QoS this session subscribed to the topic at, or None."""
+        levels = [qos for f, qos in self.subscriptions.items() if matches(f, topic)]
+        return max(levels) if levels else None
+
+    def send(self, topic: str, payload: bytes, qos: int, *, retain: bool = False) -> None:
+        """Write a message to the client, or hold it while the client is away if it is QoS 1."""
+        if self.writer is None:
+            if qos:
+                self.backlog.append((topic, payload))
+            return
+        body = _string(topic)
+        if qos:
+            self.packet_id = self.packet_id % 0xFFFF + 1
+            body += self.packet_id.to_bytes(2)
+        self.writer.write(encode(PUBLISH, body + payload, flags=qos << 1 | retain))
+
+
 @dataclass
 class FakeBroker:
-    """One Bridge on MQTT on one side, the simulator's HTTP requests on the other.
+    """A small MQTT broker for a Bridge and its displays, plus the simulator's HTTP requests.
+
+    Messages are routed by topic, with ``+`` and ``#`` wildcards. Retained messages are delivered
+    on subscribe, last wills are published when a client drops, and a client that connects with
+    clean session off keeps its subscriptions and QoS 1 messages while it is away. QoS 2 is served
+    as QoS 1 and nothing is retransmitted.
 
     Attributes:
         clock: Where the time comes from.
-        retained: The last payload the Bridge published on each retained topic.
+        retained: The last retained payload and its QoS on each topic.
     """
 
     clock: Callable[[], datetime] = _clock
-    retained: dict[str, bytes] = field(default_factory=dict)
+    retained: dict[str, tuple[bytes, int]] = field(default_factory=dict)
     _heard: datetime | None = field(default=None, init=False)
-    _writer: asyncio.StreamWriter | None = field(default=None, init=False)
-    _backlog: list[tuple[str, bytes]] = field(default_factory=list, init=False)
-    _packet_id: int = field(default=0, init=False)
+    _sessions: dict[str, _Session] = field(default_factory=dict, init=False)
+    _held: list[tuple[str, bytes]] = field(default_factory=list, init=False)
 
     async def serve_mqtt(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        """Serve the Bridge's connection until it ends, publishing its last will if it drops."""
-        will: tuple[str, bytes] | None = None
+        """Serve one client's connection until it ends, publishing its last will if it drops."""
+        connect: _Connect | None = None
+        session: _Session | None = None
         try:
             kind, _, body = await read_packet(reader)
             if kind != CONNECT:
                 return
-            will, keepalive = self._read_connect(body)
-            writer.write(encode(CONNACK, b"\x00\x00"))
+            connect = self._read_connect(body)
+            session, present = self._attach(connect, writer)
+            writer.write(encode(CONNACK, bytes([present, 0])))
+            backlog, session.backlog = session.backlog, []
+            for topic, payload in backlog:
+                session.send(topic, payload, 1)
             while True:
-                async with asyncio.timeout(keepalive * 1.5 or None):
+                async with asyncio.timeout(connect.keepalive * 1.5 or None):
                     kind, flags, body = await read_packet(reader)
                 if kind == DISCONNECT:
-                    will = None
+                    connect = replace(connect, will=None)
                     return
-                self._handle(writer, kind, flags, body)
+                self._handle(session, writer, kind, flags, body)
                 await writer.drain()
         except asyncio.IncompleteReadError, ConnectionError, TimeoutError:
             pass
         finally:
-            if self._writer is writer:
-                self._writer = None
-            if will is not None:
-                self._store(*will)
+            if connect is not None and session is not None:
+                self._detach(connect, session, writer)
             writer.close()
 
+    def _attach(self, connect: _Connect, writer: asyncio.StreamWriter) -> tuple[_Session, bool]:
+        old = self._sessions.pop(connect.client_id, None)
+        if old is not None:
+            old.writer = None  # the new connection takes the session over
+        present = old is not None and not connect.clean
+        session = old if old is not None and present else _Session()
+        session.writer = writer
+        self._sessions[connect.client_id] = session
+        return session, present
+
+    def _detach(self, connect: _Connect, session: _Session, writer: asyncio.StreamWriter) -> None:
+        if session.writer is writer:
+            session.writer = None
+            if connect.clean:
+                del self._sessions[connect.client_id]
+        if connect.will is not None:
+            self._route(*connect.will)
+
     @staticmethod
-    def _read_connect(body: bytes) -> tuple[tuple[str, bytes] | None, int]:
+    def _read_connect(body: bytes) -> _Connect:
         _, at = _field(body, 0)  # protocol name
         flags, keepalive = body[at + 1], int.from_bytes(body[at + 2 : at + 4])
-        _, at = _field(body, at + 4)  # client id
-        if not flags & 0x04:
-            return None, keepalive
-        topic, at = _field(body, at)
-        payload, _ = _field(body, at)
-        return (topic.decode(), payload), keepalive
+        client_id, at = _field(body, at + 4)
+        will = None
+        if flags & 0x04:
+            topic, at = _field(body, at)
+            payload, _ = _field(body, at)
+            will = (topic.decode(), payload, min(flags >> 3 & 0x03, 1), bool(flags & 0x20))
+        return _Connect(client_id.decode(), bool(flags & 0x02), keepalive, will)
 
-    def _handle(self, writer: asyncio.StreamWriter, kind: int, flags: int, body: bytes) -> None:
+    def _handle(
+        self, session: _Session, writer: asyncio.StreamWriter, kind: int, flags: int, body: bytes
+    ) -> None:
         if kind == PUBLISH:
             topic, at = _field(body, 0)
-            if flags & 0x06:  # QoS 1: acknowledge the packet id
+            qos = min(flags >> 1 & 0x03, 1)
+            if qos:  # acknowledge the packet id
                 writer.write(encode(PUBACK, body[at : at + 2]))
                 at += 2
-            self._heard = self.clock()
-            self._store(topic.decode(), body[at:])
+            self._route(topic.decode(), body[at:], qos, bool(flags & 0x01))
         elif kind == SUBSCRIBE:
-            at, granted = 2, bytearray()
+            at, granted, added = 2, bytearray(), _Session()
             while at < len(body):
-                _, at = _field(body, at)
+                topic_filter, at = _field(body, at)
+                session.subscriptions[topic_filter.decode()] = min(body[at], 1)
+                added.subscriptions[topic_filter.decode()] = min(body[at], 1)
                 granted.append(min(body[at], 1))
                 at += 1
             writer.write(encode(SUBACK, body[:2] + bytes(granted)))
-            # The Bridge subscribes to Commands and Finished messages, so it can now be sent them.
-            self._writer = writer
-            backlog, self._backlog = self._backlog, []
-            for message in backlog:
+            for topic, (payload, qos) in self.retained.items():
+                level = added.granted(topic)
+                if level is not None:
+                    session.send(topic, payload, min(qos, level), retain=True)
+            held, self._held = self._held, []
+            for message in held:
                 self.publish(*message)
         elif kind == PINGREQ:
             writer.write(encode(PINGRESP))
 
-    def _store(self, topic: str, payload: bytes) -> None:
-        if topic in {STATE_TOPIC.name, BRIDGE_TOPIC.name}:
-            self.retained[topic] = payload
+    def _route(self, topic: str, payload: bytes, qos: int, retain: bool) -> bool:  # noqa: FBT001 - mirrors the packet's fields
+        """Deliver a message to every matching session. Returns whether any session matched."""
+        if topic in {STATE_TOPIC.name, HEARTBEAT_TOPIC.name}:
+            self._heard = self.clock()
+        if retain:
+            self.retained[topic] = (payload, qos)
+        delivered = False
+        for session in self._sessions.values():
+            granted = session.granted(topic)
+            if granted is not None:
+                session.send(topic, payload, min(qos, granted))
+                delivered = True
+        return delivered
 
     def publish(self, topic: str, payload: bytes) -> None:
-        """Send a QoS 1 message to the Bridge, or hold it until the Bridge is back."""
-        if self._writer is None:
-            self._backlog.append((topic, payload))
-            return
-        self._packet_id = self._packet_id % 0xFFFF + 1
-        body = _string(topic) + self._packet_id.to_bytes(2) + payload
-        self._writer.write(encode(PUBLISH, body, flags=0x02))
+        """Publish a QoS 1 message for the simulator, holding it until something subscribes."""
+        if not self._route(topic, payload, 1, False):  # noqa: FBT003 - not retained
+            self._held.append((topic, payload))
 
     def handle_http(self, method: str, path: str, body: bytes) -> tuple[int, str]:
         """Answer the simulator the way ``sim_bridge`` does, from what the Bridge published."""
         match method, path:
             case "GET", "/state":
-                if self.retained.get(BRIDGE_TOPIC.name) != b"online":
+                if self.retained.get(BRIDGE_TOPIC.name, (b"",))[0] != b"online":
                     return 503, "offline"
                 state = self.retained.get(STATE_TOPIC.name)
                 if (
@@ -185,7 +273,7 @@ class FakeBroker:
                     or self.clock() - self._heard > SILENT_AFTER
                 ):
                     return 204, ""
-                return 200, state.decode()
+                return 200, state[0].decode()
             case "POST", "/command" | "/finished":
                 parse, rule = (
                     (parse_command, COMMAND_TOPIC)
