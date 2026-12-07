@@ -5,8 +5,11 @@ contract over MQTT, under its own client id, beside the board or on its own. It 
 package in this repository's uv workspace, so the Bridge's dependencies stay lean
 ([ADR 0004](../docs/adr/0004-nicegui-desktop-app-as-a-separate-package.md)).
 
-So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume,
-and the three idle Pages:
+So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume;
+the Break Page with its countdown, the next Task and Skip break when the Bridge allows it; the
+meeting-soon Page with the time to the Meeting, any Pomodoro carried along, "Pause for meeting"
+and "Not now"; the after-meeting Page, which offers a new Pomodoro on the next Task or goes
+back to the agenda; and the three idle Pages:
 
 - **Agenda:** today's Meetings (amber) and Time blocks (blue) on a five-hour timeline that starts
   at the hour of the earliest entry, with a red line at the current time.
@@ -50,7 +53,7 @@ ESPHome simulator (`hatch run sim`) can run at the same time as a third display.
 
 For UI work with no vault, run the fake Bridge over MQTT instead of the real one
 (`hatch run sim-bridge --mqtt`, see [display/README.md](../display/README.md)) and force a Mode
-with `mode focus` at its prompt.
+with `mode focus` (or `idle`, `break`, `meeting-soon`, `after-meeting`) at its prompt.
 
 ## Tests
 

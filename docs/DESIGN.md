@@ -238,6 +238,15 @@ unchanged and depends on the Bridge package, never the other way round.
   start skipped, a five-hour window from the earliest entry's hour, or the current hour when
   empty, 104 px per hour) in the machine's local time zone. Now playing is static sample data,
   its play button toggling locally, until the board's Music Assistant work settles playback.
+- **Break, meeting-soon and after-meeting** (#22) follow the board's layout with one deliberate
+  difference: the Break Page's "UP NEXT" card shows the State's next Task (`task`), as the spec
+  asks, where the board shows the next agenda item. The card is hidden when the State has no next
+  Task, and Skip break shows only while `skip_break_allowed`. Meeting-soon counts down to the
+  Meeting's local start, clamped at `0:00`, and shows a carried Pomodoro as "Pomodoro running:" or
+  "Pomodoro paused:" with its time left; "Pause for meeting" (a `pause` Command) appears only for
+  a running one, and "Not now" sends `not_now`. After-meeting offers "Yes, start"
+  (`start_pomodoro` on the offered Task) only when the State has one, else shows "Nothing
+  queued"; "No, show agenda" sends `dismiss`.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
   QoS and retain rules. For now the app sends them whenever it is connected; disabling them unless
   the Link is live comes with the Link rules (#23).
