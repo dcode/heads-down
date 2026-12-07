@@ -231,9 +231,18 @@ Findings, probe results and context that explain the decisions above.
 
 ### Real Bridge with the simulator
 
-`sim_broker` is a minimal MQTT 3.1.1 broker for one Bridge, bridged to the simulator's HTTP. It
-exists because ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated
-CA so the Bridge needs no test-only setting, and it avoids a broker install or a new dependency.
+`sim_broker` is a minimal MQTT 3.1.1 broker, bridged to the simulator's HTTP. It exists because
+ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated CA so the Bridge
+needs no test-only setting, and it avoids a broker install or a new dependency.
+
+It serves several MQTT clients at once, so a Bridge and a second display (the desktop app, #17)
+can share it: routing by topic with `+` and `#`, retained messages on subscribe, last wills, and
+per-client-id sessions that keep subscriptions and QoS 1 messages while a clean-session-off client
+is away. A new connection with the same client id takes the session over. It serves QoS 2 as
+QoS 1 and does not retransmit, which is enough on loopback. Commands and Finished messages posted
+by the simulator over HTTP are still held until something subscribes to them, as when the
+simulator was its only display. Its view of the Link for the simulator counts only State and
+heartbeat messages as hearing from the Bridge.
 The simulator's HTTP port is 8766 so it doesn't collide with the Bridge's webhook port.
 
 ### Documentation site
