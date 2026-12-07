@@ -8,6 +8,7 @@ board and in a desktop simulator.
 | --- | --- |
 | `ui.yaml` | All LVGL pages, fonts, colours and UI logic. Hardware-agnostic. |
 | `esphome-overrides.txt` | Intel-Mac dependency pins that `python -m heads_down.sim` passes to `uvx --overrides`. |
+| `components/sdl_tap/` | Simulator-only touchscreen, so quick clicks and trackpad taps register. |
 | `sim.yaml` | Desktop simulator: `host` platform with an SDL window and mouse-as-touch. |
 | `device.yaml` | The real board (not written yet). |
 

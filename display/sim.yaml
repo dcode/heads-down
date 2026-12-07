@@ -25,24 +25,19 @@ display:
       width: 1024
       height: 600
 
+# A local copy of the `sdl` touchscreen that also sees quick clicks and trackpad taps.
+external_components:
+  - source:
+      type: local
+      path: components
+
 touchscreen:
-  - platform: sdl
+  - platform: sdl_tap
     id: sim_touch
-    # Sample the mouse often: a quick click is only seen if a sample lands while the button is down.
     update_interval: 10ms
-    # Logged so a click that never arrives is easy to tell from one that arrives and does nothing.
-    on_touch:
-      - logger.log:
-          level: INFO
-          format: "touch at (%d, %d)"
-          args: ['touch.x', 'touch.y']
-    on_release:
-      - logger.log:
-          level: INFO
-          format: "touch released"
 
 # ESPHome's `host` platform has no `mqtt` component, so the simulator talks to the fake Bridge
-# (`uv run heads-down-sim-bridge`) over HTTP instead. The messages are the contract's State and
+# (`uv run python -m heads_down.sim_bridge`) over HTTP instead. The messages are the contract's State and
 # Command; only the transport differs from the board. See display/README.md.
 http_request:
   id: bridge_http
@@ -162,7 +157,4 @@ lvgl:
                 text_font: f_small
                 text_color: 0x9AA3AE
           on_click:
-            - logger.log:
-                level: INFO
-                format: "sim: next screen"
             - lvgl.page.next:
