@@ -231,8 +231,9 @@ unchanged and depends on the Bridge package, never the other way round.
   the Screen every second on the injected clock, so countdowns run locally from `ends_at`, and
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
-  Every Mode has a Page; the placeholder Page that showed a Mode's name before its ticket landed
-  is now reached by no valid State.
+  Every Mode has a Page. The placeholder Page that showed a Mode's name before its ticket landed
+  is gone: `Display` matches the Modes whose Pages need fields (focus, Break, meeting-soon,
+  after-meeting) and shows idle's Pages for anything else, so the match needs no unreachable arm.
 - **Buttons take the board's colors.** NiceGUI gives every button Quasar's `primary` color, and
   Quasar's color classes set the text color with `!important`, overriding each button's own
   style: the screenshots (#27) showed blue labels where the board has white or dark ones. Every

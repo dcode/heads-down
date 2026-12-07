@@ -97,7 +97,6 @@ class Shown:
     """The current Screen, as properties NiceGUI elements bind to."""
 
     page = BindableProperty()
-    mode = BindableProperty()
     countdown = BindableProperty()
     task = BindableProperty()
     control = BindableProperty()
@@ -129,7 +128,6 @@ class Shown:
         """Take a new Screen; bound elements update straight away."""
         control = screen.control or CommandName.PAUSE
         self.page = screen.page
-        self.mode = screen.mode
         self.countdown = screen.countdown
         self.task = screen.task
         self.control = control
@@ -209,14 +207,6 @@ def _link_badge(shown: Shown) -> None:
     ):
         ui.icon("link_off").style(f"font-size: 26px; color: {AMBER}")
         ui.label().bind_text_from(shown, "link_text")
-
-
-def _placeholder(shown: Shown, _desk: DeskApp) -> None:
-    with _page(shown, Page.PLACEHOLDER):
-        ui.label().classes("at").style(
-            f"left: 0; top: 260px; width: {WIDTH}px; text-align: center; font-size: 44px;"
-            " font-weight: 700"
-        ).bind_text_from(shown, "mode")
 
 
 def _ring(shown: Shown, color: str, caption: str, caption_color: str, *, marker: str) -> None:
@@ -686,7 +676,6 @@ def _on_key(desk: DeskApp, event: KeyEventArguments) -> None:
 
 PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (
     _disconnected,
-    _placeholder,
     _focus,
     _break,
     _meeting_soon,

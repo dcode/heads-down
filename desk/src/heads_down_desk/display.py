@@ -2,7 +2,7 @@
 
 Nothing here knows about NiceGUI or MQTT. `Display` keeps what the Bridge last said, and
 `Display.screen` turns it into a `Screen`, a plain value the window draws. Each Mode gets a
-`Page`; a Mode that has no Page of its own yet shows its name on the placeholder Page.
+`Page`.
 
 `Display` also judges the Link from the app's broker connection, the Bridge status and the last
 sign of life, and falls back to the disconnected clock when the Link is not live and nothing is
@@ -64,8 +64,6 @@ class Page(StrEnum):
     """The clock and the Link banner: the Link is not live and nothing is counting down."""
     FOCUS = "focus"
     """A Pomodoro: the countdown, the Task and Pause or Resume."""
-    PLACEHOLDER = "placeholder"
-    """A Mode this app does not draw yet; its name is shown."""
     BREAK = "break"
     """A Break: its countdown, the next Task and, when allowed, Skip break."""
     MEETING_SOON = "meeting-soon"
@@ -129,7 +127,6 @@ class Screen:
 
     Attributes:
         page: Which Page is up.
-        mode: The Mode's name, for the placeholder Page.
         countdown: Time left as `m:ss`, minutes growing past 59.
         task: The current Task's title.
         control: The Command the focus Page's button sends (`pause` or `resume`).
@@ -153,7 +150,6 @@ class Screen:
     """
 
     page: Page
-    mode: str = ""
     countdown: str = ""
     task: str = ""
     control: CommandName | None = None
@@ -250,7 +246,6 @@ def agenda_screen(state: State, page: Page, now: datetime) -> Screen:
     now_y = timeline_y(now_minute, base)
     return Screen(
         page,
-        mode=Mode.IDLE.value,
         date=date,
         time=time,
         hours=tuple(f"{(base + n) % 24:02d}:00" for n in range(TIMELINE_HOURS)),
@@ -449,9 +444,9 @@ class Display:
             self._choice = 0  # a Mode starts on its first Page each time it comes on screen
         if state is None or mode is Mode.DISCONNECTED:
             if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
-                return Screen(Page.NOW_PLAYING, mode=Mode.DISCONNECTED.value)
+                return Screen(Page.NOW_PLAYING)
             date, time = local_date_time(now)
-            return Screen(Page.DISCONNECTED, mode=Mode.DISCONNECTED.value, date=date, time=time)
+            return Screen(Page.DISCONNECTED, date=date, time=time)
         return self._mode_screen(state, now, link)
 
     def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:
@@ -460,17 +455,13 @@ class Display:
                 running = timer.status is TimerStatus.RUNNING
                 return Screen(
                     Page.FOCUS,
-                    mode=Mode.FOCUS.value,
                     countdown=clock_text(seconds_left(timer, now)),
                     task=task.title,
                     control=CommandName.PAUSE if running else CommandName.RESUME,
                 )
-            case State(mode=Mode.IDLE):
-                return agenda_screen(state, IDLE_PAGES[self._choice], now)
             case State(mode=Mode.BREAK, timer=Timer() as timer):
                 return Screen(
                     Page.BREAK,
-                    mode=Mode.BREAK.value,
                     countdown=clock_text(seconds_left(timer, now)),
                     task=state.task.title if state.task else "",
                     skip_break=state.skip_break_allowed,
@@ -478,7 +469,6 @@ class Display:
             case State(mode=Mode.MEETING_SOON, meeting=MeetingRef() as meeting, timer=timer):
                 return Screen(
                     Page.MEETING_SOON,
-                    mode=Mode.MEETING_SOON.value,
                     meeting=meeting.title,
                     meeting_time=meeting_time(meeting),
                     starts_in=clock_text(seconds_until(meeting, now)),
@@ -490,10 +480,9 @@ class Display:
             case State(mode=Mode.AFTER_MEETING, meeting=MeetingRef() as meeting, task=task):
                 return Screen(
                     Page.AFTER_MEETING,
-                    mode=Mode.AFTER_MEETING.value,
                     meeting=meeting.title,
                     task=task.title if task else "",
                     offer=task.id if task else None,
                 )
-            case _:  # pragma: no cover - every valid State matches a case above
-                return Screen(Page.PLACEHOLDER, mode=state.mode.value)
+            case _:  # idle; a disconnected State never gets here
+                return agenda_screen(state, IDLE_PAGES[self._choice], now)
