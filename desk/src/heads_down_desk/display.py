@@ -4,16 +4,22 @@ Nothing here knows about NiceGUI or MQTT. `Display` keeps what the Bridge last s
 `Display.screen` turns it into a `Screen`, a plain value the window draws. Each Mode gets a
 `Page`; a Mode that has no Page of its own yet shows its name on the placeholder Page.
 
-Idle has three Pages: the agenda, today's Tasks and now playing. Which one is up is the user's
-choice; it starts on the agenda each time idle begins and stays put while States arrive.
+`Display` also judges the Link from the app's broker connection, the Bridge status and the last
+sign of life, and falls back to the disconnected clock when the Link is not live and nothing is
+counting down. The rules are in docs/CONTRACT.md under "Display rules".
+
+Idle has three Pages: the agenda, today's Tasks and now playing, and disconnected two: the
+clock and now playing. Which one is up is the user's choice; it starts on the first each time
+its Mode comes on screen and stays put while States arrive.
 """
 
 import math
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from heads_down.contract import (
+    STALENESS_TIMEOUT_S,
     AgendaItem,
     AgendaKind,
     CommandName,
@@ -26,11 +32,30 @@ from heads_down.contract import (
 )
 
 
+class Link(StrEnum):
+    """The display's view of the Bridge."""
+
+    LIVE = "live"
+    STALE = "stale"
+    OFFLINE = "offline"
+
+
+LINK_TEXT = {
+    Link.LIVE: "Waiting for the Bridge",
+    Link.STALE: "Bridge not responding",
+    Link.OFFLINE: "Bridge offline",
+}
+"""What the indicator and the disconnected banner say for each Link."""
+
+NEEDS_LIVE = frozenset({CommandName.PAUSE, CommandName.RESUME, CommandName.START_POMODORO})
+"""Commands sent only while the Link is live, so the display and TaskNotes cannot diverge."""
+
+
 class Page(StrEnum):
     """What fills the window."""
 
-    WAITING = "waiting"
-    """No State has arrived yet."""
+    DISCONNECTED = "disconnected"
+    """The clock and the Link banner: the Link is not live and nothing is counting down."""
     FOCUS = "focus"
     """A Pomodoro: the countdown, the Task and Pause or Resume."""
     PLACEHOLDER = "placeholder"
@@ -51,6 +76,12 @@ class Page(StrEnum):
 
 IDLE_PAGES = (Page.AGENDA, Page.TASKS, Page.NOW_PLAYING)
 """The idle Pages in the order the user moves through them."""
+
+OFFLINE_PAGES = (Page.DISCONNECTED, Page.NOW_PLAYING)
+"""The disconnected Pages: the clock, then now playing, which needs no Bridge."""
+
+MODE_PAGES = {Mode.IDLE: IDLE_PAGES, Mode.DISCONNECTED: OFFLINE_PAGES}
+"""The Modes with more than one Page."""
 
 MAX_ROWS = 5
 """At most this many agenda entries and Tasks are shown, as on the board."""
@@ -96,6 +127,8 @@ class Screen:
         countdown: Time left as `m:ss`, minutes growing past 59.
         task: The current Task's title.
         control: The Command the focus Page's button sends (`pause` or `resume`).
+        link: The Link; the indicator shows whenever it is not live, and Commands in
+            `NEEDS_LIVE` are disabled.
         date: Today's local date, as `Monday, Jan 5`.
         time: The local time, as `HH:MM`.
         hours: The agenda's hour labels, top to bottom.
@@ -116,6 +149,7 @@ class Screen:
     countdown: str = ""
     task: str = ""
     control: CommandName | None = None
+    link: Link = Link.LIVE
     date: str = ""
     time: str = ""
     hours: tuple[str, ...] = ()
@@ -211,32 +245,107 @@ def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> str:
 
 
 class Display:
-    """Remembers the last State and derives the Screen from it."""
+    """Remembers the last State and the Link's inputs, and derives the Screen from them."""
 
-    def __init__(self) -> None:
-        """Start with no State, so the waiting Page shows."""
+    def __init__(self, timeout_s: float = STALENESS_TIMEOUT_S) -> None:
+        """Start with no State and no broker connection, so the Link is offline.
+
+        Args:
+            timeout_s: The staleness timeout: with nothing heard for longer, the Link is stale.
+        """
+        self._timeout = timedelta(seconds=timeout_s)
         self._state: State | None = None
-        self._idle_page = Page.AGENDA
+        self._fresh = False
+        self._broker_up = False
+        self._bridge_online = True
+        self._heard_at: datetime | None = None
+        self._shown_mode: Mode | None = None
+        self._choice = 0
 
-    def apply(self, state: State) -> None:
-        """Take a State from the Bridge; idle begins on the agenda."""
-        if state.mode is Mode.IDLE and (self._state is None or self._state.mode is not Mode.IDLE):
-            self._idle_page = Page.AGENDA
+    def link(self, now: datetime) -> Link:
+        """Return the Link at `now`."""
+        if not self._broker_up or not self._bridge_online or self._heard_at is None:
+            return Link.OFFLINE
+        return Link.STALE if now - self._heard_at > self._timeout else Link.LIVE
+
+    def connected(self, now: datetime) -> None:
+        """The app's broker connection is up; the Link waits for a new sign of life."""
+        self._judge(now)
+        self._broker_up = True
+        self._heard_at = None
+
+    def lost(self, now: datetime) -> None:
+        """The app's broker connection is down."""
+        self._broker_up = False
+        self._judge(now)
+
+    def bridge_status(self, *, online: bool, now: datetime) -> None:
+        """Take the retained Bridge status; coming back online waits for a new sign of life."""
+        self._judge(now)
+        if online and not self._bridge_online:
+            self._heard_at = None
+        self._bridge_online = online
+        self._judge(now)
+
+    def heard(self, at: datetime, now: datetime) -> None:
+        """Note a sign of life from the Bridge sent at `at` (a heartbeat's arrival)."""
+        self._judge(now)
+        at = min(at, now)
+        self._heard_at = at if self._heard_at is None else max(self._heard_at, at)
+
+    def apply(self, state: State, now: datetime) -> None:
+        """Take a State from the Bridge, heard as of its `sent_at`."""
+        self.heard(state.sent_at, now)
         self._state = state
+        self._fresh = self.link(now) is Link.LIVE
+
+    def _judge(self, now: datetime) -> None:
+        """Forget that the State is fresh once the Link is not live."""
+        if self.link(now) is not Link.LIVE:
+            self._fresh = False
 
     def turn(self, step: int) -> None:
-        """Move `step` idle Pages forward (or back, when negative), stopping at either end."""
-        index = IDLE_PAGES.index(self._idle_page) + step
-        self._idle_page = IDLE_PAGES[max(0, min(len(IDLE_PAGES) - 1, index))]
+        """Move `step` Pages forward (or back, when negative) within the Mode on screen.
+
+        Only idle and disconnected have more than one Page; the move stops at either end.
+        """
+        pages = MODE_PAGES.get(self._shown_mode, (None,))
+        self._choice = max(0, min(len(pages) - 1, self._choice + step))
 
     def screen(self, now: datetime) -> Screen:
         """Return what to show at `now`."""
-        state = self._state
-        if state is None:
-            return Screen(Page.WAITING)
-        return self._mode_screen(state, now)
+        self._judge(now)
+        link = self.link(now)
+        return replace(self._page(now, link), link=link)
 
-    def _mode_screen(self, state: State, now: datetime) -> Screen:
+    def _shows_state(self, state: State, now: datetime, link: Link) -> bool:
+        """Whether the State's own Page is up, rather than the disconnected clock."""
+        ends_at = None if state.timer is None else state.timer.ends_at  # None unless running
+        if ends_at is not None and ends_at > now:
+            return True  # a running countdown is never interrupted by a Link loss
+        expired = ends_at is not None
+        return link is Link.LIVE and (self._fresh or not expired)
+
+    def _page(self, now: datetime, link: Link) -> Screen:
+        state = self._state
+        shows = state is not None and self._shows_state(state, now, link)
+        mode = state.mode if state is not None and shows else Mode.DISCONNECTED
+        if mode is not self._shown_mode:
+            self._shown_mode = mode
+            self._choice = 0  # a Mode starts on its first Page each time it comes on screen
+        if state is None or mode is Mode.DISCONNECTED:
+            if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
+                return Screen(Page.NOW_PLAYING, mode=Mode.DISCONNECTED.value)
+            local = now.astimezone()
+            return Screen(
+                Page.DISCONNECTED,
+                mode=Mode.DISCONNECTED.value,
+                date=f"{local:%A, %b} {local.day}",
+                time=f"{local:%H:%M}",
+            )
+        return self._mode_screen(state, now, link)
+
+    def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:
         match state:
             case State(mode=Mode.FOCUS, timer=Timer() as timer, task=TaskRef() as task):
                 running = timer.status is TimerStatus.RUNNING
@@ -248,7 +357,7 @@ class Display:
                     control=CommandName.PAUSE if running else CommandName.RESUME,
                 )
             case State(mode=Mode.IDLE):
-                return agenda_screen(state, self._idle_page, now)
+                return agenda_screen(state, IDLE_PAGES[self._choice], now)
             case State(mode=Mode.BREAK, timer=Timer() as timer):
                 return Screen(
                     Page.BREAK,
@@ -265,7 +374,9 @@ class Display:
                     meeting_time=meeting_time(meeting),
                     starts_in=clock_text(seconds_until(meeting, now)),
                     carried=_carried(timer, state.task, now),
-                    pause_for_meeting=timer is not None and timer.status is TimerStatus.RUNNING,
+                    pause_for_meeting=link is Link.LIVE
+                    and timer is not None
+                    and timer.status is TimerStatus.RUNNING,
                 )
             case State(mode=Mode.AFTER_MEETING, meeting=MeetingRef() as meeting, task=task):
                 return Screen(
@@ -275,5 +386,5 @@ class Display:
                     task=task.title if task else "",
                     offer=task.id if task else None,
                 )
-            case _:
+            case _:  # pragma: no cover - every valid State matches a case above
                 return Screen(Page.PLACEHOLDER, mode=state.mode.value)

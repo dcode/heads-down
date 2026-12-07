@@ -4,11 +4,12 @@ Tests drive the app from outside: State goes in through the in-memory broker, ti
 fake clock, and assertions are about what the simulated user sees and what comes out on MQTT.
 """
 
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Iterator
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import settle, simulate
+from desk_harness import FlakyConnection, settle, simulate
 from harness import FakeClock, FakeMqttClient, InMemoryBroker
 
 from heads_down_desk.app import DeskApp
@@ -38,9 +39,25 @@ async def bridge(broker: InMemoryBroker) -> FakeMqttClient:
     return client
 
 
+@pytest.fixture(autouse=True)
+def local_time_is_utc(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Pin the local time zone, so clock and date text are predictable."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
 @pytest.fixture
-def desk(broker: InMemoryBroker, clock: FakeClock) -> DeskApp:
-    return DeskApp(broker.client(DESK_ID, persistent=True), clock)
+def connection(broker: InMemoryBroker) -> FlakyConnection:
+    """The app's own MQTT connection, which a test can lose."""
+    return FlakyConnection(broker.client(DESK_ID, persistent=True))
+
+
+@pytest.fixture
+def desk(connection: FlakyConnection, clock: FakeClock) -> DeskApp:
+    return DeskApp(connection, clock)
 
 
 @pytest.fixture

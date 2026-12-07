@@ -11,9 +11,9 @@ Last updated: 2026-12-07
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus, Break, meeting-soon, after-meeting and idle Pages so far, in a window that scales and can
-  stay on top. Nothing has run against a real TaskNotes, broker or board yet: see "Confirm against
-  the real thing". The design is in
+  focus, Break, meeting-soon, after-meeting and idle Pages and judges the Link so far, in a
+  window that scales and can stay on top. Nothing has run against a real TaskNotes, broker or
+  board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
@@ -64,6 +64,11 @@ Last updated: 2026-12-07
 - [x] Desktop app Break, meeting-soon and after-meeting Pages (#22, part of #17): Break countdown
       with the next Task and Skip break when allowed; meeting-soon countdown, carried Pomodoro,
       "Pause for meeting" and "Not now"; after-meeting "Yes, start" and "No, show agenda"
+- [x] Desktop app Link (#23, part of #17): live, stale and offline judged in the app, the corner
+      indicator, Pause, Resume and start disabled unless live, the disconnected clock with a
+      banner, and reconnecting after a lost broker or sleep. A State is a sign of life as of its
+      `sent_at`, so the retained State resent on reconnect never shows a dead Bridge as live. The
+      display rules only the board's UI stated are now in CONTRACT.md ("Display rules")
 
 ## Confirm against the real thing
 
@@ -96,6 +101,11 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
       fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
       meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`.
+- [ ] The desktop app reconnects after the Mac sleeps: with the app connected to the fake broker
+      and the Bridge running, sleep the Mac for a minute, wake it, and check that the indicator
+      clears within about 20 s (keepalive, then the 5 s retry) without touching the app. Also stop
+      the Bridge with `kill -9` and check that "Bridge not responding" then "Bridge offline" show
+      while a running Pomodoro keeps counting.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`

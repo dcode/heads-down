@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import commands, focus, publish_state, settle
+from desk_harness import bridge_status, commands, focus, publish_state, settle
 from harness import FakeClock
 from nicegui import ui
 
@@ -255,3 +255,33 @@ async def test_now_playing_shows_sample_playback(
     user.find(marker="play").click()
 
     assert play.props["icon"] == "play_arrow"
+
+
+async def test_tasks_cannot_be_started_unless_the_link_is_live(
+    user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
+):
+    await publish_state(bridge, idle(clock, tasks=TASKS))
+    user.find(marker="forward").click()
+    await user.should_see("Clear inbox")
+
+    await bridge_status(bridge, "offline")
+
+    await user.should_see("Bridge offline")
+    await user.should_not_see("Clear inbox")
+    assert commands(broker) == []
+
+
+async def test_the_disconnected_clock_leads_to_now_playing_and_back(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    user.find(marker="now-playing").click()
+    await user.should_see("Low Light")
+
+    press(user, "ArrowLeft")
+    await user.should_not_see("Low Light")
+    await user.should_see("This screen updates as soon as the Bridge is back.")
+
+    press(user, "ArrowRight")
+    await publish_state(bridge, idle(clock))
+    await user.should_see("Tasks \u203a")
+    await user.should_not_see("Low Light")

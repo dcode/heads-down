@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import commands, focus, publish_state, settle
+from desk_harness import advance_live, bridge_status, commands, focus, publish_state, settle
 
 from heads_down.contract import (
     CommandName,
@@ -119,7 +119,7 @@ async def test_meeting_soon_shows_the_meeting_and_counts_down_to_it(
 ):
     await publish_state(bridge, meeting_soon(clock))
 
-    await clock.advance(61)
+    await advance_live(bridge, clock, 61)
 
     await user.should_see("MEETING SOON")
     await user.should_see("Sprint planning")
@@ -132,7 +132,7 @@ async def test_meeting_countdown_stops_at_zero(
 ):
     await publish_state(bridge, meeting_soon(clock))
 
-    await clock.advance(400)
+    await advance_live(bridge, clock, 400)
 
     await user.should_see("0:00")
 
@@ -144,12 +144,24 @@ async def test_meeting_soon_carries_a_running_pomodoro_and_offers_to_pause_it(
         bridge, meeting_soon(clock, carrying=focus(clock, left_s=1500, title="Write the report"))
     )
 
-    await clock.advance(60)
+    await advance_live(bridge, clock, 60)
 
     await user.should_see("Pomodoro running: Write the report · 24:00 left")
     user.find("Pause for meeting").click()
     await settle()
     assert [c.command for c in commands(broker)] == [CommandName.PAUSE]
+
+
+async def test_pause_for_meeting_is_hidden_unless_the_link_is_live(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    await publish_state(bridge, meeting_soon(clock, carrying=focus(clock, left_s=1500)))
+
+    await clock.advance(31)
+
+    await user.should_see("Bridge not responding")
+    await user.should_see("Not now")
+    await user.should_not_see("Pause for meeting")
 
 
 async def test_meeting_soon_with_a_paused_pomodoro_offers_no_pause(
@@ -236,3 +248,17 @@ async def test_declining_the_offer_dismisses_and_the_bridge_returns_to_idle(
 
     await publish_state(bridge, State(Mode.IDLE, clock.now()))
     await user.should_not_see("No, show agenda")
+
+
+async def test_after_meeting_offers_no_start_unless_the_link_is_live(
+    user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
+):
+    await publish_state(
+        bridge, after_meeting(clock, offer=TaskRef("tasks/report.md", "Write the report"))
+    )
+
+    await bridge_status(bridge, "offline")
+
+    await user.should_see("Bridge offline")
+    await user.should_not_see("Yes, start")
+    assert commands(broker) == []

@@ -90,18 +90,13 @@ async def test_a_new_state_replaces_the_page(user: User, bridge: FakeMqttClient,
     await user.should_not_see("Pause")
 
 
-async def test_waits_for_the_bridge_before_the_first_state(user: User):
-    await user.should_see("Waiting for the Bridge")
-    await user.should_not_see(marker="control")
-
-
-async def test_a_mode_without_its_own_page_is_named(
+async def test_a_disconnected_state_from_the_bridge_shows_the_clock(
     user: User, bridge: FakeMqttClient, clock: FakeClock
 ):
     await publish_state(bridge, focus(clock))
     await publish_state(bridge, State(Mode.DISCONNECTED, clock.now()))
 
-    await user.should_see("disconnected")
+    await user.should_see("09:00")
     await user.should_not_see(marker="countdown")
 
 

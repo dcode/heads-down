@@ -33,6 +33,15 @@ that off. The choice, the window's size and its position are kept in `desk-windo
 settings file (by default `~/.config/heads-down/desk-window.json`) and restored at the next start.
 Delete that file to go back to the default size and placement.
 
+It judges the Link to the Bridge itself, by the rules in
+[docs/CONTRACT.md](../docs/CONTRACT.md#display-rules). Whenever the Link isn't live a corner
+indicator says "Bridge not responding" (no State or heartbeat for 30 s) or "Bridge offline" (the
+Bridge said so, or the app has lost the broker), and Pause, Resume and starting a Pomodoro are
+disabled. A running countdown carries on; with nothing counting down the window shows a clock with
+a banner. After losing the broker, including after the computer sleeps, the app reconnects by
+itself every 5 seconds. A countdown that ran out while it was away is not shown again until the
+Bridge sends a fresh State.
+
 ## Setup
 
 `uv sync` at the repository root installs it with the dev tools. Settings live in

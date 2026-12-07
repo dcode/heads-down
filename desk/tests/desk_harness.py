@@ -8,12 +8,16 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import httpx2
+from aiomqtt import MqttError
+from harness import Message
 from nicegui import core, ui
 from nicegui.testing.general import nicegui_reset_globals, prepare_simulation
 from nicegui.testing.user import User
 
 from heads_down.contract import (
+    BRIDGE_TOPIC,
     COMMAND_TOPIC,
+    HEARTBEAT_TOPIC,
     STATE_TOPIC,
     Command,
     Mode,
@@ -26,7 +30,64 @@ from heads_down.contract import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from harness import FakeClock, FakeMqttClient, InMemoryBroker
+
+_LOST = Message("<connection lost>", b"")
+
+
+class FlakyConnection:
+    """The app's MQTT client, whose connection a test can lose and whose broker can refuse it.
+
+    It behaves like the real client: once the connection is lost, reading messages and
+    publishing raise `MqttError`, and connecting again resumes the persistent session.
+
+    Attributes:
+        refusing: While true, `connect` fails as it does with the broker unreachable (asleep).
+    """
+
+    def __init__(self, client: FakeMqttClient) -> None:
+        self._client = client
+        self.refusing = False
+
+    async def connect(self) -> None:
+        """Connect, unless the broker is refusing."""
+        if self.refusing:
+            msg = "broker unreachable"
+            raise MqttError(msg)
+        await self._client.connect()
+
+    async def disconnect(self) -> None:
+        """Disconnect cleanly."""
+        await self._client.disconnect()
+
+    async def subscribe(self, topic_filter: str, qos: int = 0) -> None:
+        """Subscribe, receiving matching retained messages."""
+        await self._client.subscribe(topic_filter, qos)
+
+    async def publish(
+        self, topic: str, payload: str, qos: int = 0, *, retain: bool = False
+    ) -> None:
+        """Publish, failing while the connection is down."""
+        if not self._client.connected:
+            msg = "not connected"
+            raise MqttError(msg)
+        await self._client.publish(topic, payload, qos, retain=retain)
+
+    async def messages(self) -> AsyncIterator[Message]:
+        """Yield delivered messages until the connection is lost."""
+        while True:
+            message = await self._client.inbox.get()
+            if message is _LOST:
+                msg = "Disconnected during message iteration"
+                raise MqttError(msg)
+            yield message
+
+    async def lose(self) -> None:
+        """Lose the connection, as a network change or sleep does."""
+        await self._client.drop()
+        self._client.inbox.put_nowait(_LOST)
 
 
 @asynccontextmanager
@@ -61,6 +122,27 @@ async def settle() -> None:
 async def publish_state(bridge: FakeMqttClient, state: State) -> None:
     """Publish a State the way the Bridge does, then let the app take it in."""
     await bridge.publish(STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=True)
+    await settle()
+
+
+async def heartbeat(bridge: FakeMqttClient) -> None:
+    """Publish a heartbeat the way the Bridge does, then let the app take it in."""
+    await bridge.publish(HEARTBEAT_TOPIC.name, "beat", HEARTBEAT_TOPIC.qos)
+    await settle()
+
+
+async def advance_live(bridge: FakeMqttClient, clock: FakeClock, seconds: int) -> None:
+    """Move time on while the Bridge heartbeats every 10 s, so the Link stays live."""
+    while seconds > 0:
+        step = min(10, seconds)
+        await clock.advance(step)
+        await heartbeat(bridge)
+        seconds -= step
+
+
+async def bridge_status(bridge: FakeMqttClient, status: str) -> None:
+    """Publish the retained Bridge status (`online` or `offline`), then let the app take it in."""
+    await bridge.publish(BRIDGE_TOPIC.name, status, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain)
     await settle()
 
 
