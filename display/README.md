@@ -81,6 +81,23 @@ To drive it from your own script, serve the same routes: `GET /state` returns a 
 the Bridge is offline, 204 means silence) and `POST /command` and `POST /finished`
 accept a Command and a Finished message.
 
+### The fake Bridge over MQTT
+
+For a display that speaks MQTT, such as the desktop app, run the fake Bridge as an MQTT client of
+the fake broker. It needs no vault, and the simulator can watch the same State at the same time:
+
+```sh
+hatch run sim-broker            # MQTT on localhost:8883, HTTP for the simulator on 8766
+hatch run sim-bridge --mqtt     # connects with the fake broker's CA, as client heads-down-sim-bridge
+hatch run sim                   # optional
+```
+
+It publishes `online` (retained, with an `offline` last will), the State (retained) when it changes
+and with every heartbeat, and the heartbeat every 10 s, and it takes Commands and Finished
+messages, printing each one. The same `mode` and `link` commands work: `link offline` publishes the
+retained `offline` status, `link silent` stops the State and heartbeats, and `link live` brings
+them back. `--broker-host`, `--broker-port` and `--ca-file` point it at another broker.
+
 ## Current state
 
 - All eight pages render real State and send Commands in the simulator.

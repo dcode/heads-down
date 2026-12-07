@@ -42,6 +42,18 @@ hatch run sim-bridge
 Type `mode focus` (or any Mode name) to force a Mode, or `link offline`, `link silent` and
 `link live` to try a lost Link.
 
+For a display that speaks MQTT, run it over the fake broker instead, each in its own terminal:
+
+```sh
+hatch run sim-broker
+hatch run sim-bridge --mqtt
+```
+
+It publishes the retained status and State and the heartbeat like the real Bridge, and takes
+Commands and Finished messages. The simulator (`hatch run sim`) can watch at the same time through
+the fake broker. `link offline` publishes the retained `offline` status and `link silent` stops the
+State and heartbeats.
+
 ## The real Bridge with the simulator
 
 Each command in its own terminal:
