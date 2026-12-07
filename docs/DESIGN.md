@@ -74,7 +74,7 @@ the script `apply_state` and sends every Command through a script `transmit_comm
 including config defines. `sim.yaml` polls `GET /state` every 500 ms and posts to `POST /command`
 on a fake Bridge (`python -m heads_down.sim_bridge`, `src/heads_down/sim_bridge.py`), carrying the
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
-the simulator through a small MQTT-to-HTTP relay; none exists yet.
+the simulator through the fake broker described at the end of this document.
 
 The simulator maps the poll onto the Link as follows: a 200 answer is a State and a heartbeat
 (`live`), 503 stands for the retained status topic saying `offline`, 204 is silence (no State or
@@ -231,3 +231,10 @@ Findings, probe results and context that explain the decisions above.
 exists because ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated
 CA so the Bridge needs no test-only setting, and it avoids a broker install or a new dependency.
 The simulator's HTTP port is 8766 so it doesn't collide with the Bridge's webhook port.
+
+### Documentation site
+
+Zensical builds `docs/site` and a GitHub Actions workflow publishes it to GitHub Pages. User pages
+are kept apart from the contributor and agent records in `docs/`. Screenshots come from
+`scripts/screenshots.py`, which captures the simulator's own window, so they can be regenerated
+after any UI change. CI cannot take them (it needs a macOS window server), so they are committed.

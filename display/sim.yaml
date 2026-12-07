@@ -10,6 +10,24 @@
 esphome:
   name: heads-down-sim
   friendly_name: heads-down (simulator)
+  # For `scripts/screenshots.py`: hide the sim-only pill and step to another swipe page. Both are
+  # no-ops unless the environment variables are set.
+  on_boot:
+    priority: -100
+    then:
+      - if:
+          condition:
+            lambda: 'return getenv("HEADS_DOWN_SIM_SCREENSHOT") != nullptr;'
+          then:
+            - lvgl.widget.hide: sim_next_page
+      - delay: 3s
+      - repeat:
+          count: !lambda |-
+            const char *swipes = getenv("HEADS_DOWN_SIM_SWIPES");
+            return swipes == nullptr ? 0 : atoi(swipes);
+          then:
+            - lvgl.page.next:
+            - delay: 500ms
 
 host:
 

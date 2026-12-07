@@ -26,6 +26,9 @@ dev = [
     "ruff>=0.17",
     "ty>=0.0.100",
 ]
+docs = [
+    "zensical>=0.1.5",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -53,6 +56,8 @@ types = "ty check {args}"
 sim = "python -m heads_down.sim {args}"
 sim-bridge = "python -m heads_down.sim_bridge {args}"
 sim-broker = "python -m heads_down.sim_broker {args}"
+screenshots = "uv run scripts/screenshots.py {args}"
+docs = "uv run --group docs zensical serve {args}"
 hooks = "pre-commit run --all-files {args}"
 check = [
     "hooks",
@@ -145,3 +150,7 @@ error-on-warning = true
 [tool.rumdl]
 line-length = 100
 exclude = [".venv", "LICENSE"]
+
+# The site's pages use Material-style admonitions and tabs.
+[tool.rumdl.per-file-flavor]
+"docs/site/**/*.md" = "mkdocs"

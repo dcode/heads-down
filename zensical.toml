@@ -1,0 +1,44 @@
+# The documentation site: `hatch run docs` to preview, `.github/workflows/docs.yml` to publish.
+# Pages live in docs/site; the rest of docs/ is for contributors and agents and stays on GitHub.
+
+[project]
+site_name = "heads-down"
+site_description = "A heads-up display for heads-down work."
+site_url = "https://dcode.github.io/heads-down/"
+repo_url = "https://github.com/dcode/heads-down"
+repo_name = "dcode/heads-down"
+docs_dir = "docs/site"
+nav = [
+    { "Overview" = "index.md" },
+    { "Using the display" = "using.md" },
+    { "Setting up" = "setup.md" },
+    { "How it works" = "how-it-works.md" },
+    { "Development" = "development.md" },
+]
+
+[project.theme]
+language = "en"
+features = ["content.code.copy", "navigation.footer", "navigation.instant", "search.highlight"]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.inlinehilite = {}
+pymdownx.superfences.custom_fences = [
+    { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

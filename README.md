@@ -19,9 +19,10 @@ state.
 
 ## Status
 
-Early. The display UI is built and runs in a desktop simulator with sample data.
-The bridge, the MQTT contract and the firmware for the real board are not
-written yet.
+Early. The Bridge and the MQTT contract are written and tested against fakes. The firmware for the
+real board is not, so the display runs as a desktop simulator for now.
+
+**Documentation:** <https://dcode.github.io/heads-down/>
 
 ## How it fits together
 
