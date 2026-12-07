@@ -1,0 +1,7 @@
+# Passed to uvx with --overrides when the simulator runs ESPHome.
+#
+# On Intel Macs the pinned ESPHome wants cryptography 50 while its own aioesphomeapi caps it
+# below 49, so the tool environment can't resolve. Pin the older release there only. Drop these
+# lines once an ESPHome release resolves cleanly on its own.
+cryptography==48.0.0; sys_platform == "darwin" and platform_machine == "x86_64"
+cbor2<6; sys_platform == "darwin" and platform_machine == "x86_64"

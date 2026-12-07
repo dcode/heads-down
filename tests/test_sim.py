@@ -68,6 +68,8 @@ def test_esphome_command_pins_version_and_python(tmp_path: Path) -> None:
         sim.ESPHOME_PYTHON,
         "--from",
         "esphome==2026.1.0",
+        "--overrides",
+        sim.OVERRIDES_FILE,
         "esphome",
         "run",
         "sim.yaml",
@@ -92,7 +94,7 @@ def test_plan_orders_actions(
     tmp_path: Path, compile_only: bool, clean: bool, actions: list[str]
 ) -> None:
     options = SimOptions(config=tmp_path / "sim.yaml", compile_only=compile_only, clean=clean)
-    assert [command[6] for command in sim.plan(options)] == actions
+    assert [command[8] for command in sim.plan(options)] == actions
 
 
 # --- preflight -----------------------------------------------------------------------------
@@ -159,7 +161,7 @@ def test_main_runs_simulator_in_display_dir(repo: Path, monkeypatch: pytest.Monk
     recorder = Recorder()
     assert sim.main([], runner=recorder, which=all_tools) == 0
     [(command, cwd)] = recorder.calls
-    assert command[6:] == ["run", "sim.yaml"]
+    assert command[8:] == ["run", "sim.yaml"]
     assert cwd == (repo / "display").resolve()
 
 
@@ -202,7 +204,7 @@ def test_main_reads_sys_argv(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr("sys.argv", ["heads-down-sim", "--compile-only"])
     recorder = Recorder()
     assert sim.main(runner=recorder, which=all_tools) == 0
-    assert recorder.calls[0][0][6] == "compile"
+    assert recorder.calls[0][0][8] == "compile"
 
 
 def test_run_command_returns_exit_code(tmp_path: Path) -> None:

@@ -31,6 +31,8 @@ ESPHOME_PYTHON = "3.13"
 
 ENV_ESPHOME_VERSION = "HEADS_DOWN_ESPHOME"
 SIM_CONFIG = Path("display") / "sim.yaml"
+OVERRIDES_FILE = "esphome-overrides.txt"
+"""Dependency overrides that sit beside the simulator config (see that file for why)."""
 
 EXIT_ERROR = 2
 EXIT_INTERRUPTED = 130
@@ -72,6 +74,8 @@ def esphome_command(options: SimOptions, action: str) -> list[str]:
         ESPHOME_PYTHON,
         "--from",
         f"esphome=={options.esphome_version}",
+        "--overrides",
+        OVERRIDES_FILE,
         "esphome",
         action,
         options.config.name,

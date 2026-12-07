@@ -7,6 +7,7 @@ board and in a desktop simulator.
 | File | What it is |
 | --- | --- |
 | `ui.yaml` | All LVGL pages, fonts, colours and UI logic. Hardware-agnostic. |
+| `esphome-overrides.txt` | Intel-Mac dependency pins that `heads-down-sim` passes to `uvx --overrides`. |
 | `sim.yaml` | Desktop simulator: `host` platform with an SDL window and mouse-as-touch. |
 | `device.yaml` | The real board (not written yet). |
 
