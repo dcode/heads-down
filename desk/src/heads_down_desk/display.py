@@ -210,6 +210,12 @@ def seconds_left(timer: Timer, now: datetime) -> int:
     return max(0, math.ceil((timer.ends_at - now).total_seconds()))
 
 
+def local_date_time(now: datetime) -> tuple[str, str]:
+    """Return the local date as `Monday, Jan 5` and the local time as `HH:MM`, as on the board."""
+    local = now.astimezone()
+    return f"{local:%A, %b} {local.day}", f"{local:%H:%M}"
+
+
 def minute_of_day(text: str) -> int:
     """Return the minutes since midnight of an `HH:MM` time."""
     hours, mins = text.split(":")
@@ -237,6 +243,7 @@ def place(item: AgendaItem, base_hour: int) -> Slot:
 def agenda_screen(state: State, page: Page, now: datetime) -> Screen:
     """Return an idle Screen: the agenda timeline and Tasks as of the local time at `now`."""
     local = now.astimezone()
+    date, time = local_date_time(now)
     now_minute = local.hour * 60 + local.minute
     items = [i for i in state.agenda if minute_of_day(i.end) >= minute_of_day(i.start)][:MAX_ROWS]
     base = min((minute_of_day(i.start) for i in items), default=now_minute) // 60
@@ -244,8 +251,8 @@ def agenda_screen(state: State, page: Page, now: datetime) -> Screen:
     return Screen(
         page,
         mode=Mode.IDLE.value,
-        date=f"{local:%A, %b} {local.day}",
-        time=f"{local:%H:%M}",
+        date=date,
+        time=time,
         hours=tuple(f"{(base + n) % 24:02d}:00" for n in range(TIMELINE_HOURS)),
         slots=tuple(s for s in (place(i, base) for i in items) if s.top < SLOT_LIMIT),
         now_y=now_y if now_minute >= base * 60 and now_y < NOW_LIMIT else None,
@@ -443,13 +450,8 @@ class Display:
         if state is None or mode is Mode.DISCONNECTED:
             if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
                 return Screen(Page.NOW_PLAYING, mode=Mode.DISCONNECTED.value)
-            local = now.astimezone()
-            return Screen(
-                Page.DISCONNECTED,
-                mode=Mode.DISCONNECTED.value,
-                date=f"{local:%A, %b} {local.day}",
-                time=f"{local:%H:%M}",
-            )
+            date, time = local_date_time(now)
+            return Screen(Page.DISCONNECTED, mode=Mode.DISCONNECTED.value, date=date, time=time)
         return self._mode_screen(state, now, link)
 
     def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:

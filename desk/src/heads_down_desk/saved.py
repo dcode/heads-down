@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from heads_down.contract import ContractError, parse_finished, parse_state
 from heads_down_desk.display import Countdown
+from heads_down_desk.files import write_json_atomically
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -117,7 +118,4 @@ class SavedCountdown:
         if key == self._last:
             return
         self._last = key
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".tmp")
-        partial.write_text(json.dumps(_encode(saved), indent=2) + "\n")
-        partial.replace(self._path)
+        write_json_atomically(self._path, _encode(saved))

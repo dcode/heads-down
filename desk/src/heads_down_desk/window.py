@@ -15,6 +15,8 @@ import logging
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from heads_down_desk.files import write_json_atomically
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
@@ -41,15 +43,15 @@ body .canvas {{
 """
 """Center the canvas in the window and scale it by `--fit`."""
 
-FIT_SCRIPT = """
+FIT_SCRIPT = f"""
 <script>
-(() => {
+(() => {{
     const fit = () => document.documentElement.style.setProperty(
-        "--fit", Math.min(innerWidth / 1024, innerHeight / 600));
+        "--fit", Math.min(innerWidth / {CANVAS[0]}, innerHeight / {CANVAS[1]}));
     new ResizeObserver(fit).observe(document.documentElement);
     addEventListener("resize", fit);
     fit();
-})();
+}})();
 </script>
 """
 """Set `--fit` to the largest scale at which the whole canvas shows, now and on every resize."""
@@ -151,10 +153,7 @@ class DeskWindow:
         if placement == self._placement:
             return
         self._placement = placement
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".tmp")
-        partial.write_text(json.dumps(asdict(placement), indent=2) + "\n")
-        partial.replace(self._path)
+        write_json_atomically(self._path, asdict(placement))
 
 
 def window_args(window: DeskWindow) -> dict[str, Any]:

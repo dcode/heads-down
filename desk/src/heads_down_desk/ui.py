@@ -21,7 +21,7 @@ from heads_down_desk.display import (
     Page,
     Screen,
 )
-from heads_down_desk.window import FIT_CSS, FIT_SCRIPT
+from heads_down_desk.window import BACKGROUND, CANVAS, FIT_CSS, FIT_SCRIPT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,11 +32,10 @@ if TYPE_CHECKING:
     from heads_down_desk.display import Slot
     from heads_down_desk.window import DeskWindow
 
-WIDTH = 1024
-HEIGHT = 600
+WIDTH, HEIGHT = CANVAS
 
 # The board's palette (display/ui.yaml).
-BG = "#0E1116"
+BG = BACKGROUND
 BG_OFFLINE = "#0B0D11"
 SURFACE = "#1A1F27"
 BORDER = "#39424F"
@@ -220,22 +219,27 @@ def _placeholder(shown: Shown, _desk: DeskApp) -> None:
         ).bind_text_from(shown, "mode")
 
 
+def _ring(shown: Shown, color: str, caption: str, caption_color: str, *, marker: str) -> None:
+    """Draw a countdown's ring in `color`, the time left inside it and its caption below."""
+    ui.element("div").classes("at").style(
+        f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
+        f" border: 28px solid {color}; box-sizing: border-box"
+    )
+    ui.label().classes("at").mark(marker).style(
+        "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
+        " font-weight: 700; line-height: 1"
+    ).bind_text_from(shown, "countdown")
+    ui.label(caption).classes("at caption").style(
+        f"left: 56px; top: 366px; width: 440px; text-align: center; color: {caption_color}"
+    )
+
+
 def _focus(shown: Shown, desk: DeskApp) -> None:
     async def press() -> None:
         await desk.send(shown.control)
 
     with _page(shown, Page.FOCUS):
-        ui.element("div").classes("at").style(
-            f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
-            f" border: 28px solid {FOCUS_RED}; box-sizing: border-box"
-        )
-        ui.label().classes("at").mark("countdown").style(
-            "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
-            " font-weight: 700; line-height: 1"
-        ).bind_text_from(shown, "countdown")
-        ui.label("FOCUS").classes("at caption").style(
-            "left: 56px; top: 366px; width: 440px; text-align: center"
-        )
+        _ring(shown, FOCUS_RED, "FOCUS", QUIET, marker="countdown")
         ui.label("WORKING ON").classes("at caption").style("left: 560px; top: 84px")
         ui.label().classes("at").mark("task").style(
             "left: 560px; top: 122px; width: 408px; font-size: 52px; font-weight: 700;"
@@ -287,17 +291,7 @@ def _break(shown: Shown, desk: DeskApp) -> None:
         await desk.send(CommandName.SKIP_BREAK)
 
     with _page(shown, Page.BREAK):
-        ui.element("div").classes("at").style(
-            f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
-            f" border: 28px solid {BREAK_GREEN}; box-sizing: border-box"
-        )
-        ui.label().classes("at").mark("break-countdown").style(
-            "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
-            " font-weight: 700; line-height: 1"
-        ).bind_text_from(shown, "countdown")
-        ui.label("BREAK").classes("at caption").style(
-            f"left: 56px; top: 366px; width: 440px; text-align: center; color: {BREAK_GREEN}"
-        )
+        _ring(shown, BREAK_GREEN, "BREAK", BREAK_GREEN, marker="break-countdown")
         ui.label("Stand up, stretch, refill your water.").classes("at").style(
             "left: 560px; top: 80px; width: 408px; font-size: 44px; font-weight: 700;"
             " line-height: 1.1"
