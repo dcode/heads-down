@@ -26,6 +26,8 @@ LOOPBACK = "127.0.0.1"
 TITLE = "heads-down"
 WINDOW_FILE = "desk-window.json"
 """Where the window's size, position and always-on-top are kept: beside the settings file."""
+SAVED_FILE = "desk-countdown.json"
+"""Where the countdown in progress and unsent Finished messages are kept: beside the settings."""
 
 
 def free_port() -> int:
@@ -107,7 +109,11 @@ def main(
         return 2
     window = DeskWindow(args.config.with_name(WINDOW_FILE))
     start(
-        DeskApp(make_client(config.mqtt), SystemClock()),
+        DeskApp(
+            make_client(config.mqtt),
+            SystemClock(),
+            saved=args.config.with_name(SAVED_FILE),
+        ),
         window,
         window_options(free_port(), window),
     )

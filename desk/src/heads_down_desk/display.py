@@ -8,6 +8,10 @@ Nothing here knows about NiceGUI or MQTT. `Display` keeps what the Bridge last s
 sign of life, and falls back to the disconnected clock when the Link is not live and nothing is
 counting down. The rules are in docs/CONTRACT.md under "Display rules".
 
+It remembers when the countdown in progress really began, across a pause and resume, and says
+when a Finished message is due: once per countdown that runs out while the Link is not live.
+`Countdown` is what a restart needs to carry that on.
+
 Idle has three Pages: the agenda, today's Tasks and now playing, and disconnected two: the
 clock and now playing. Which one is up is the user's choice; it starts on the first each time
 its Mode comes on screen and stays put while States arrive.
@@ -23,11 +27,13 @@ from heads_down.contract import (
     AgendaItem,
     AgendaKind,
     CommandName,
+    Finished,
     MeetingRef,
     Mode,
     State,
     TaskRef,
     Timer,
+    TimerKind,
     TimerStatus,
 )
 
@@ -165,6 +171,21 @@ class Screen:
     offer: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Countdown:
+    """The countdown in progress, as much as a restart needs to carry it on and report it.
+
+    Attributes:
+        state: The last State, which has the timer.
+        started_at: When the countdown really began, kept across a pause and resume.
+        finished_for: The `ends_at` a Finished message was last due for, so it is due once.
+    """
+
+    state: State
+    started_at: datetime
+    finished_for: datetime | None = None
+
+
 LOCAL_MINUTE = "%Y-%m-%dT%H:%M"
 """The contract's local wall-clock format for a Meeting's start and end."""
 
@@ -244,6 +265,33 @@ def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> str:
     return f"Pomodoro {status}{title} · {clock_text(seconds_left(timer, now))} left"
 
 
+def _same_countdown(before: State | None, after: State) -> bool:
+    """Whether `after` carries on `before`'s countdown: the same kind, Task and length."""
+    old, new = (None if before is None else before.timer), after.timer
+    return (
+        before is not None
+        and old is not None
+        and new is not None
+        and old.kind is new.kind
+        and old.duration_s == new.duration_s
+        and (before.task and before.task.id) == (after.task and after.task.id)
+    )
+
+
+def _started_at(
+    before: State | None, started_at: datetime | None, after: State, now: datetime
+) -> datetime | None:
+    """Return when the countdown in `after` really began, kept across a pause and resume."""
+    timer = after.timer
+    if timer is None:
+        return None
+    if started_at is not None and _same_countdown(before, after):
+        return started_at
+    if timer.ends_at is not None:
+        return timer.ends_at - timedelta(seconds=timer.duration_s)
+    return now - timedelta(seconds=timer.duration_s - (timer.remaining_s or 0))
+
+
 class Display:
     """Remembers the last State and the Link's inputs, and derives the Screen from them."""
 
@@ -261,6 +309,8 @@ class Display:
         self._heard_at: datetime | None = None
         self._shown_mode: Mode | None = None
         self._choice = 0
+        self._started_at: datetime | None = None
+        self._finished_for: datetime | None = None
 
     def link(self, now: datetime) -> Link:
         """Return the Link at `now`."""
@@ -296,8 +346,43 @@ class Display:
     def apply(self, state: State, now: datetime) -> None:
         """Take a State from the Bridge, heard as of its `sent_at`."""
         self.heard(state.sent_at, now)
+        self._started_at = _started_at(self._state, self._started_at, state, now)
         self._state = state
         self._fresh = self.link(now) is Link.LIVE
+
+    @property
+    def countdown(self) -> Countdown | None:
+        """The countdown in progress, or None when the last State had no timer."""
+        if self._state is None or self._started_at is None:
+            return None
+        return Countdown(self._state, self._started_at, self._finished_for)
+
+    def restore(self, countdown: Countdown) -> None:
+        """Carry on a countdown saved by an earlier run; its State is not fresh."""
+        self._state = countdown.state
+        self._started_at = countdown.started_at
+        self._finished_for = countdown.finished_for
+
+    def finished(self, now: datetime) -> Finished | None:
+        """Return the Finished message due at `now`, at most once per countdown.
+
+        One is due when the State's running timer has run out while the Link is not live.
+        """
+        countdown = self.countdown
+        timer = None if countdown is None else countdown.state.timer
+        if (
+            countdown is None
+            or timer is None
+            or timer.ends_at is None
+            or timer.ends_at > now
+            or timer.ends_at == countdown.finished_for
+            or self.link(now) is Link.LIVE
+        ):
+            return None
+        self._finished_for = timer.ends_at
+        task = countdown.state.task
+        task_id = task.id if timer.kind is TimerKind.POMODORO and task is not None else None
+        return Finished(timer.kind, countdown.started_at, timer.ends_at, task_id)
 
     def _judge(self, now: datetime) -> None:
         """Forget that the State is fresh once the Link is not live."""

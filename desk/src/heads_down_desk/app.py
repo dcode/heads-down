@@ -6,6 +6,11 @@ judged locally, and tells whoever watches it. It keeps the broker connection up 
 the connection is lost (a network change, or the computer sleeping) it reconnects every
 `RECONNECT_S`. Commands go out with the contract's QoS and retain rules. The MQTT client and the
 clock are injected, so tests drive it through the Bridge harness.
+
+When a countdown runs out while the Link is not live, it publishes a Finished message as soon as
+the broker connection is up, at QoS 1 so the broker holds it for the Bridge. Until then the
+message waits, and the countdown in progress and every unsent message are saved to disk
+(`SavedCountdown`), so quitting and reopening the app loses neither.
 """
 
 import asyncio
@@ -19,17 +24,21 @@ from heads_down.contract import (
     BRIDGE_OFFLINE,
     BRIDGE_TOPIC,
     COMMAND_TOPIC,
+    FINISHED_TOPIC,
     HEARTBEAT_TOPIC,
     STATE_TOPIC,
     Command,
     CommandName,
     ContractError,
+    Finished,
     parse_state,
 )
 from heads_down_desk.display import NEEDS_LIVE, Display, Link, Screen
+from heads_down_desk.saved import Saved, SavedCountdown
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from heads_down.bridge import Clock, Incoming, MqttClient
 
@@ -48,18 +57,27 @@ SUBSCRIPTIONS = (STATE_TOPIC, BRIDGE_TOPIC, HEARTBEAT_TOPIC)
 class DeskApp:
     """Connects to the broker, follows the State and the Link and sends the user's Commands."""
 
-    def __init__(self, client: MqttClient, clock: Clock) -> None:
-        """Create the app.
+    def __init__(self, client: MqttClient, clock: Clock, *, saved: Path) -> None:
+        """Create the app, carrying on any countdown and unsent messages from the last run.
 
         Args:
             client: An unconnected MQTT client with the app's own persistent session; it raises
                 `aiomqtt.MqttError` when the connection fails or is lost, and can connect again.
             clock: The time source.
+            saved: The JSON file that keeps the countdown in progress and the unsent Finished
+                messages between runs; it need not exist yet.
         """
         self._client = client
         self._clock = clock
         self._display = Display()
         self._watchers: list[Callable[[Screen], None]] = []
+        self._saved = SavedCountdown(saved)
+        restored = self._saved.load()
+        if restored.countdown is not None:
+            self._display.restore(restored.countdown)
+        self._unsent: list[Finished] = list(restored.unsent)
+        self._online = False
+        self._reporting = asyncio.Lock()  # the tick and a reconnect may both report
 
     def screen(self) -> Screen:
         """Return what to show now."""
@@ -123,11 +141,14 @@ class DeskApp:
         try:
             for topic in SUBSCRIPTIONS:
                 await self._client.subscribe(topic.name, topic.qos)
+            self._online = True
+            await self._report()
             async for message in self._client.messages():
                 self._take(message)
         except MqttError as error:
             log.warning("lost the broker: %s", error)
         finally:
+            self._online = False
             self._display.lost(self._clock.now())
             self._show()
             with contextlib.suppress(MqttError):
@@ -153,8 +174,34 @@ class DeskApp:
         while True:
             await self._clock.sleep(TICK_S)
             self._show()
+            await self._report()
+
+    async def _report(self) -> None:
+        """Publish the unsent Finished messages, oldest first, while the broker is up."""
+        async with self._reporting:
+            while self._online and self._unsent:
+                message = self._unsent[0]
+                try:
+                    await self._client.publish(
+                        FINISHED_TOPIC.name,
+                        message.to_json(),
+                        FINISHED_TOPIC.qos,
+                        retain=FINISHED_TOPIC.retain,
+                    )
+                except MqttError as error:
+                    log.warning("Finished not sent yet: %s", error)
+                    return
+                self._unsent.remove(message)
+                self._save()
+
+    def _save(self) -> None:
+        self._saved.save(Saved(self._display.countdown, tuple(self._unsent)))
 
     def _show(self) -> None:
-        screen = self.screen()
+        now = self._clock.now()
+        if (message := self._display.finished(now)) is not None:
+            self._unsent.append(message)
+        self._save()
+        screen = self._display.screen(now)
         for watcher in self._watchers:
             watcher(screen)

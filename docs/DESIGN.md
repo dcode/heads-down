@@ -279,6 +279,22 @@ unchanged and depends on the Bridge package, never the other way round.
   ended; it just does not make the Link live. After such a reconnect the Link reads `stale`
   ("Bridge not responding"), not `offline`, which is accurate: the broker is reachable and no
   `offline` status has arrived.
+- **Finished messages (#24).** `Display` remembers each countdown's real start and says when a
+  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). `DeskApp` keeps
+  due messages in an outbox and publishes them, oldest first, at QoS 1 as soon as its broker
+  connection is up (at once if it is, so the broker holds them for an absent Bridge), dropping
+  each only once the publish succeeds. The countdown in progress (the last State with a timer, its
+  real start and the `ends_at` already reported) and the outbox are saved in
+  `desk-countdown.json` beside `desk.toml` (`SavedCountdown`, `saved.py`), replaced atomically
+  whenever they change; a State republished with only a new `sent_at` is not a change, so a
+  running Pomodoro is not rewritten every heartbeat. At the next start the countdown is restored
+  as a State that is not fresh, with the Link offline: a countdown still running carries on, one
+  that ran out while the app was closed is not shown and its Finished message is due at once,
+  and one already reported is not reported again. If the app was closed while the Link was live
+  and the countdown ended then, the Bridge saw the end itself and the restored countdown still
+  reports it; the Bridge's overlap check (a Session or `heads-down:` entry on the Task) absorbs
+  it, as it does the board's report when the Link drops right after a countdown ends. A damaged
+  or unknown-version file is ignored with a warning.
 - **No State yet** shows the disconnected Page, as on the board, with the banner reading "Waiting
   for the Bridge" once the Link is live; the skeleton's separate waiting Page is gone.
 - **Page choice follows the Mode on screen**, not the State's Mode: idle and disconnected each
