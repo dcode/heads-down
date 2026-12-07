@@ -76,6 +76,15 @@ on a fake Bridge (`python -m heads_down.sim_bridge`, `src/heads_down/sim_bridge.
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
 the simulator through the fake broker described at the end of this document.
 
+For displays that speak MQTT, the fake Bridge also runs as an MQTT client (`--mqtt`, connecting to
+the fake broker by default). It publishes like the real Bridge (retained `online` with an `offline`
+last will, the retained State on change and with every heartbeat) and checks once a second for a
+changed State or a console change, so a forced Mode or an expired countdown goes out promptly.
+Its `link offline` publishes the retained `offline` status and `link silent` stops the State and
+heartbeats, which is what a display sees when the Bridge's status says so or it falls quiet. It
+applies Commands without the real Bridge's staleness check, as over HTTP. The simulator keeps
+reading the same State through the fake broker's HTTP side.
+
 The simulator maps the poll onto the Link as follows: a 200 answer is a State and a heartbeat
 (`live`), 503 stands for the retained status topic saying `offline`, 204 is silence (no State or
 heartbeat, so `stale` after the 30 s timeout) and a failed request is the display's own broker
@@ -99,7 +108,9 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   TaskNotes timers cannot diverge. When the countdown ends the display falls back to `disconnected`.
 - **Display recovery.** When the Link returns to `live`, a State from before the loss whose
   running countdown has already run out is not shown (the display stays on `disconnected`) until a
-  fresh State arrives, so a finished Pomodoro never sits at 0:00. The display also remembers when a
+  fresh State arrives, so a finished Pomodoro never sits at 0:00. Over MQTT a State is a sign of
+  life as of its own `sent_at`, so the retained State resent on reconnect never makes a dead
+  Bridge look live (see "Desktop app" and CONTRACT.md). The display also remembers when a
   countdown first started, as the interval start for its Finished message, because `ends_at`
   moves on a pause and resume.
 - **Finished while offline.** The display publishes a "finished" message (QoS 1, persistent
@@ -110,11 +121,15 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   entry `{startTime, endTime, description}` (UTC, millisecond ISO) to the Task note's
   `timeEntries` frontmatter, the list TaskNotes reads for tracked time. A round-trip YAML edit
   (`ruamel.yaml`) keeps formatting, comments and the body, and the file is replaced atomically.
-  The entry's description starts with `heads-down:` and its start time is exact, so an entry
-  already present is found and not written again: duplicates are impossible across redelivery
-  and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
-  poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
-  missing, outside the vault or without a frontmatter mapping, are logged and dropped.
+  The entry's description starts with `heads-down:`, and any such entry on the note that overlaps
+  the interval counts as covering it, so nothing is written twice: not on redelivery, not across
+  Bridge restarts, and not when two displays report one Pomodoro with start times a little apart
+  (each display remembers the start from the first State it saw). Matching the exact start alone
+  would record that Pomodoro twice. Entries written by hand or by TaskNotes do not count: only the
+  Session check speaks for TaskNotes, and a hand-written entry may track other work.
+  If TaskNotes cannot be asked, the interval is kept and retried on each poll (kept in memory
+  only; a crash before it settles loses it). Breaks, and notes that are missing, outside the
+  vault or without a frontmatter mapping, are logged and dropped.
 - **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
   down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
   it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
@@ -142,7 +157,9 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
 ### Dependencies
 
 Bridge runtime dependencies stay minimal and pure Python, with `ruamel.yaml` as the one accepted
-exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). Added so far:
+exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). The desktop app's
+dependencies (`nicegui[native]`) belong to its own package and never reach the Bridge
+([ADR 0004](adr/0004-nicegui-desktop-app-as-a-separate-package.md)). Added to the Bridge so far:
 
 - **`aiomqtt`** (with `paho-mqtt` under it) is the MQTT client. Both are pure Python, and aiomqtt
   gives an async API that fits the Bridge's event loop. TLS uses an explicit CA file through
@@ -195,6 +212,140 @@ the raw body against a per-run random secret that the Bridge registers with Task
 earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
 for a missing or wrong signature.
 
+### Desktop app
+
+A second display in a native window (spec #17), in `desk/` as the workspace package
+`heads-down-desk`, built with NiceGUI in native mode
+([ADR 0004](adr/0004-nicegui-desktop-app-as-a-separate-package.md)). It uses the Bridge contract
+unchanged and depends on the Bridge package, never the other way round.
+
+- **Settings.** `desk.toml` beside the Bridge's config holds an `[mqtt]` table of the Bridge's
+  shape, read by the Bridge's own `load_mqtt`, so errors name the setting the same way. The app
+  has its own client id (`heads-down-desk`, a persistent session distinct from the Bridge's and
+  the board's) and its own keychain entry, `desk-mqtt-password`, because a broker may give each
+  client its own user. The MQTT client is the Bridge's `build_client` with no last will, since the
+  contract gives displays none.
+- **Shape.** `DeskApp` (`app.py`) owns the MQTT client and the clock, both injected. It feeds each
+  State to `Display` (`display.py`), the display rules in plain Python, which turns the last State
+  and the time into a `Screen` value: which `Page` is up and what it shows. `DeskApp` re-derives
+  the Screen every second on the injected clock, so countdowns run locally from `ends_at`, and
+  tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
+  has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
+  Every Mode has a Page. The placeholder Page that showed a Mode's name before its ticket landed
+  is gone: `Display` matches the Modes whose Pages need fields (focus, Break, meeting-soon,
+  after-meeting) and shows idle's Pages for anything else, so the match needs no unreachable arm.
+- **Buttons take the board's colors.** NiceGUI gives every button Quasar's `primary` color, and
+  Quasar's color classes set the text color with `!important`, overriding each button's own
+  style: the screenshots (#27) showed blue labels where the board has white or dark ones. Every
+  button is built with `color=None`, and a test checks that none carries a Quasar color.
+- **Idle Pages.** Idle has three Pages (agenda, Tasks, now playing). Which one is up is the user's
+  choice and lives in `Display` with the other display rules: idle begins on the agenda each time
+  it is entered, and the chosen Page stays while States arrive, as on the board. The board's
+  swipes become the footer links and the Left and Right arrow keys; the Pages do not wrap. The
+  agenda follows the board's timeline exactly (at most five entries, entries ending before they
+  start skipped, a five-hour window from the earliest entry's hour, or the current hour when
+  empty, 104 px per hour) in the machine's local time zone. Now playing is static sample data,
+  its play button toggling locally, until the board's Music Assistant work settles playback.
+- **Break, meeting-soon and after-meeting** (#22) follow the board's layout with one deliberate
+  difference: the Break Page's "UP NEXT" card shows the State's next Task (`task`), as the spec
+  asks, where the board shows the next agenda item. The card is hidden when the State has no next
+  Task, and Skip break shows only while `skip_break_allowed`. Meeting-soon counts down to the
+  Meeting's local start, clamped at `0:00`, and shows a carried Pomodoro as "Pomodoro running:" or
+  "Pomodoro paused:" with its time left; "Pause for meeting" (a `pause` Command) appears only for
+  a running one, and "Not now" sends `not_now`. After-meeting offers "Yes, start"
+  (`start_pomodoro` on the offered Task) only when the State has one, else shows "Nothing
+  queued"; "No, show agenda" sends `dismiss`. Its "25 min focus" line is fixed text mirroring the
+  board: an after-meeting State has no timer and the contract carries no Pomodoro length, so the
+  app cannot know a length set differently in TaskNotes.
+- **Commands** are built with the injected clock's `sent_at` and published with the contract's
+  QoS and retain rules. Pause, Resume and `start_pomodoro` are disabled on screen and dropped by
+  `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and `not_now` go out whenever
+  the broker connection is up. The board drops all six while the Link is not `live`. The app
+  follows the spec (story 17), which names only the three that start or stop a timer: the other
+  three cannot make the app and TaskNotes disagree, and the Bridge ignores one that no longer
+  fits. Any Command is dropped with a warning while the broker connection is down, since it
+  would be stale (older than the staleness timeout) by the time it arrived.
+- **The Link** is judged by `Display` from the app's broker connection, the retained Bridge status
+  and the last sign of life, by the rules in [CONTRACT.md](CONTRACT.md#display-rules), which
+  this ticket (#23) wrote down from the board's UI. With nothing counting down and the Link not
+  `live`, the disconnected Page shows a clock, the date and a banner; a corner indicator shows on
+  every Page. `DeskApp` reconnects every 5 s after the broker connection is lost or refused, so
+  sleep and network changes need no action. The real client (`aiomqtt`) raises `MqttError` when
+  the connection drops and can be entered again; the tests use a client that can lose its
+  connection and refuse to reconnect (`desk/tests/desk_harness.py`).
+- **A State counts as a sign of life at its `sent_at`, not at its arrival.** Over MQTT the broker
+  resends the retained State on every reconnect, and a persistent session delivers the States
+  held while the app was away. The board's rule (any State arriving marks the Bridge heard and the
+  State fresh) would then show a silently dead Bridge's old State as live, with an expired
+  countdown at 0:00, for up to the keepalive before its will arrives. Judging by `sent_at` works
+  because the Bridge republishes the State every heartbeat with a fresh `sent_at`, needs nothing
+  new on the wire, and covers both the retained and the queued States. It was chosen over
+  ignoring messages with the MQTT retain flag, which the contract's client protocol does not
+  carry, which the board may not see, and which would not cover queued States. It assumes the
+  display's and the Bridge's clocks agree within the staleness timeout, as Command `sent_at`
+  already does. An old State is still taken in, so its countdown keeps running if it has not
+  ended; it just does not make the Link live. After such a reconnect the Link reads `stale`
+  ("Bridge not responding"), not `offline`, which is accurate: the broker is reachable and no
+  `offline` status has arrived.
+- **Finished messages (#24).** `Display` remembers each countdown's real start and says when a
+  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). A State carries
+  on the last countdown only if its time to go, as of its `sent_at`, matches what the last one had
+  left (within 2 s): matching kind, Task and length alone kept the first start for back-to-back
+  Pomodoros on one Task, so the second reported too long an interval (code review of #17). Both
+  times come from the Bridge's clock, so clock skew does not matter. `DeskApp` keeps
+  due messages in an outbox and publishes them, oldest first, at QoS 1 as soon as its broker
+  connection is up (at once if it is, so the broker holds them for an absent Bridge), dropping
+  each only once the publish succeeds. The countdown in progress (the last State with a timer, its
+  real start and the `ends_at` already reported) and the outbox are saved in
+  `desk-countdown.json` beside `desk.toml` (`SavedCountdown`, `saved.py`), replaced atomically
+  whenever they change; a State republished with only a new `sent_at` is not a change, so a
+  running Pomodoro is not rewritten every heartbeat. At the next start the countdown is restored
+  as a State that is not fresh, with the Link offline: a countdown still running carries on, one
+  that ran out while the app was closed is not shown and its Finished message is due at once,
+  and one already reported is not reported again. If the app was closed while the Link was live
+  and the countdown ended then, the Bridge saw the end itself and the restored countdown still
+  reports it; the Bridge's overlap check (a Session or `heads-down:` entry on the Task) absorbs
+  it, as it does the board's report when the Link drops right after a countdown ends. A damaged
+  or unknown-version file is ignored with a warning.
+- **No State yet** shows the disconnected Page, as on the board, with the banner reading "Waiting
+  for the Bridge" once the Link is live; the skeleton's separate waiting Page is gone.
+- **Page choice follows the Mode on screen**, not the State's Mode: idle and disconnected each
+  start on their first Page (agenda, clock) whenever they come on screen, so the idle agenda
+  returns after a Link loss. Disconnected has a second Page, now playing, as on the board ("Now
+  playing ›" or the arrow keys). A back link is named for the Page it returns to, which `Display`
+  gives as `Screen.back_to`: now playing reads "‹ Clock" when reached from the clock and "‹ Tasks"
+  from idle. The board labels both "‹ Tasks". Task rows, "Yes, start" and Pause/Resume are
+  disabled unless the Link is live, and "Pause for meeting" is hidden; in practice idle and
+  after-meeting give way to the disconnected clock as soon as the Link is not live, since nothing
+  counts down there.
+- **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
+  `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
+  checked by hand. The port is found by binding port 0 and closing the probe, so another process
+  could take it before NiceGUI binds it; that race is accepted. NiceGUI's native mode must know
+  the port before it starts (the window process opens that URL), and uvicorn exits the process on
+  a failed bind rather than raising, so a retry would mean wrapping `ui.run`; on a single-user
+  desktop the window is simply started again.
+- **The MQTT client is built on first use.** `aiomqtt.Client` binds itself to the running event
+  loop when it is created and fails without one, and there is no loop until NiceGUI starts. So
+  `cli.main` hands `DeskApp` a `LazyClient` that builds the real client on its first call, which
+  is always in the app's own tasks. Found while taking the screenshots (#27): the command as
+  shipped stopped at start.
+- **Scaling (#25).** pywebview cannot lock a window's aspect ratio, and snapping the size back on
+  every resize event fights the user's drag. So the window takes any size, and the page scales the
+  1024 × 600 canvas with a CSS transform to the largest size that fits, centered, with the
+  background around it. A transform scales without reflow and keeps clicks on target; `zoom`
+  would change layout metrics. A small script sets the scale on load and whenever the viewport
+  changes (a `ResizeObserver` as well as `resize`, since WebKit missed one `resize` event in a
+  hand check). pywebview sizes the window's frame, title bar included, so a first start asks for
+  1024 × 628 to leave a 1024 × 600 page on macOS; the minimum is half the canvas plus the title
+  bar.
+- **Remembered window (#25).** `DeskWindow` keeps the size and position the window reports and the
+  always-on-top choice in `desk-window.json` beside the settings file, written whenever one
+  changes, and passes them back as pywebview options at the next start. A damaged file is ignored
+  with a warning. Always-on-top is toggled by a pin in the canvas's bottom-left corner, clear of
+  the board's layout and of the Link badge (top right); it is only shown in the window, so the
+  board's Pages stay the same.
+
 ## Testing Decisions
 
 - Automated tests run against in-process fakes. Nothing in the suite contacts a real service.
@@ -202,6 +353,9 @@ for a missing or wrong signature.
   persistent sessions), a fake clock, a fake TaskNotes API with stubbed responses, a signed webhook
   sender and a temporary vault. Bridge tests publish and receive messages through it and assert on
   what comes out, never on internals.
+- The desktop app's seam is "MQTT in, screen out": State goes in through the same in-memory
+  broker, time moves on the fake clock, and NiceGUI's simulated user (no browser or window)
+  asserts on what is visible and clickable, while Commands are read back from the broker.
 - Branch coverage is held at 100%; a line that cannot be tested is excluded with `# pragma: no
   cover` and a reason.
 - What can only be verified by hand is listed in ROADMAP.md under "Confirm against the real thing",
@@ -227,9 +381,18 @@ Findings, probe results and context that explain the decisions above.
 
 ### Real Bridge with the simulator
 
-`sim_broker` is a minimal MQTT 3.1.1 broker for one Bridge, bridged to the simulator's HTTP. It
-exists because ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated
-CA so the Bridge needs no test-only setting, and it avoids a broker install or a new dependency.
+`sim_broker` is a minimal MQTT 3.1.1 broker, bridged to the simulator's HTTP. It exists because
+ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated CA so the Bridge
+needs no test-only setting, and it avoids a broker install or a new dependency.
+
+It serves several MQTT clients at once, so a Bridge and a second display (the desktop app, #17)
+can share it: routing by topic with `+` and `#`, retained messages on subscribe, last wills, and
+per-client-id sessions that keep subscriptions and QoS 1 messages while a clean-session-off client
+is away. A new connection with the same client id takes the session over. It serves QoS 2 as
+QoS 1 and does not retransmit, which is enough on loopback. Commands and Finished messages posted
+by the simulator over HTTP are still held until something subscribes to them, as when the
+simulator was its only display. Its view of the Link for the simulator counts only State and
+heartbeat messages as hearing from the Bridge.
 The simulator's HTTP port is 8766 so it doesn't collide with the Bridge's webhook port.
 
 ### Documentation site
@@ -238,3 +401,15 @@ Zensical builds `docs/site` and a GitHub Actions workflow publishes it to GitHub
 are kept apart from the contributor and agent records in `docs/`. Screenshots come from
 `scripts/screenshots.py`, which captures the simulator's own window, so they can be regenerated
 after any UI change. CI cannot take them (it needs a macOS window server), so they are committed.
+
+The desktop app's screenshots (`desk-*.png`, #27) are taken differently: the page, not the
+window. The script runs the fake broker, the fake Bridge over MQTT and the real app, with
+`scripts/desk_page.py` serving the app's page on loopback instead of opening pywebview, and a
+headless Chromium (Playwright) at 1024 × 600 captures it. This needs no Screen Recording
+permission and draws nothing on screen, and the canvas is the window's whole content at the
+default size, so nothing is lost. The fake Bridge is driven through its console (`mode`,
+`link`), so every shot comes over MQTT as in real use. Both run in a time zone chosen so local
+time reads 11:40, inside the fake Bridge's sample agenda, so the agenda's now line and the clock
+look the same whenever the shots are taken. The window frame itself (title bar, pin behavior,
+scaling) is still checked by hand. Both scripts are development tools outside the package, the
+type check and coverage, as `scripts/screenshots.py` always was.

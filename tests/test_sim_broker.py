@@ -12,13 +12,15 @@ from heads_down import sim_broker
 from heads_down.bridge import Will
 from heads_down.config import MqttConfig
 from heads_down.contract import Command, CommandName
-from heads_down.mqtt import AioMqttClient, build_client
+from heads_down.mqtt import AioMqttClient, IncomingMessage, build_client
 from heads_down.sim_bridge import serve_http
 from heads_down.sim_broker import FakeBroker
 
 T0 = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
 WILL = Will("focus/desk/bridge", "offline", qos=1, retain=True)
 PAUSE = Command(CommandName.PAUSE, T0).to_json().encode()
+
+type RawClient = tuple[asyncio.StreamReader, asyncio.StreamWriter]
 
 
 @pytest.fixture(scope="module")
@@ -35,17 +37,25 @@ class Rig:
         self.ca = ca
         self.now = T0
 
-    def client(self, keepalive_s: int = 15) -> AioMqttClient:
+    def client(
+        self, keepalive_s: int = 15, client_id: str = "test", will: Will = WILL
+    ) -> AioMqttClient:
         config = MqttConfig(
             host="localhost",
             port=self.port,
             username="bridge",
             password="anything",  # noqa: S106 - the fake accepts any password
             ca_file=self.ca,
-            client_id="test",
+            client_id=client_id,
             keepalive_s=keepalive_s,
         )
-        return build_client(config, WILL)
+        return build_client(config, will)
+
+    def display(self) -> AioMqttClient:
+        """A second display with its own client id and a will nobody listens to."""
+        return self.client(
+            client_id="display", will=Will("focus/desk/display", "gone", qos=0, retain=False)
+        )
 
     def get(self) -> tuple[int, str]:
         return self.broker.handle_http("GET", "/state", b"")
@@ -97,6 +107,25 @@ async def test_commands_wait_for_the_bridge_and_then_flow(rig: Rig) -> None:
     await client.disconnect()
 
 
+async def test_messages_are_routed_between_two_clients_by_topic(rig: Rig) -> None:
+    bridge, display = rig.client(), rig.display()
+    await bridge.connect()
+    await display.connect()
+    await bridge.subscribe("focus/desk/command", qos=1)
+    await display.subscribe("focus/desk/state", qos=1)
+    await display.subscribe("focus/desk/heartbeat")
+    to_bridge, to_display = bridge.messages(), display.messages()
+    await bridge.publish("focus/desk/heartbeat", "1")
+    await bridge.publish("focus/desk/state", '{"n": 1}', qos=1)
+    await display.publish("focus/desk/command", PAUSE.decode(), qos=1)
+    async with asyncio.timeout(5):
+        assert await anext(to_display) == IncomingMessage("focus/desk/heartbeat", b"1")
+        assert await anext(to_display) == IncomingMessage("focus/desk/state", b'{"n": 1}')
+        assert await anext(to_bridge) == IncomingMessage("focus/desk/command", PAUSE)
+    await bridge.disconnect()
+    await display.disconnect()
+
+
 async def test_pings_keep_an_idle_connection_open(rig: Rig) -> None:
     client = rig.client(keepalive_s=1)
     await client.connect()
@@ -106,15 +135,142 @@ async def test_pings_keep_an_idle_connection_open(rig: Rig) -> None:
     await client.disconnect()
 
 
-async def test_last_will_is_published_when_the_connection_drops(rig: Rig) -> None:
+async def test_a_subscriber_receives_the_retained_state_and_bridge_status(rig: Rig) -> None:
+    bridge = rig.client()
+    await bridge.connect()
+    await bridge.publish("focus/desk/bridge", "online", qos=1, retain=True)
+    await bridge.publish("focus/desk/state", '{"n": 1}', qos=1, retain=True)
+    await bridge.publish("focus/desk/state", '{"n": 2}', qos=1, retain=True)
+    await bridge.publish("focus/desk/command", PAUSE.decode(), qos=1)
+    await until(lambda: rig.get() == (200, '{"n": 2}'))
+    display = rig.display()
+    await display.connect()
+    await display.subscribe("focus/desk/bridge", qos=1)
+    await display.subscribe("focus/desk/state", qos=1)
+    messages = display.messages()
+    async with asyncio.timeout(5):
+        received = {await anext(messages), await anext(messages)}
+    assert received == {
+        IncomingMessage("focus/desk/bridge", b"online"),
+        IncomingMessage("focus/desk/state", b'{"n": 2}'),
+    }
+    await display.disconnect()
+    await bridge.disconnect()
+
+
+async def test_an_empty_retained_message_clears_the_retained_one(rig: Rig) -> None:
+    bridge = rig.client()
+    await bridge.connect()
+    await bridge.publish("focus/desk/state", '{"n": 1}', qos=1, retain=True)
+    await bridge.publish("focus/desk/state", "", qos=1, retain=True)
+    display = rig.display()
+    await display.connect()
+    await display.subscribe("focus/desk/state", qos=1)
+    await display.subscribe("focus/desk/heartbeat")
+    messages = display.messages()
+    await bridge.publish("focus/desk/heartbeat", "1")
+    async with asyncio.timeout(5):
+        assert await anext(messages) == IncomingMessage("focus/desk/heartbeat", b"1")
+    await display.disconnect()
+    await bridge.disconnect()
+
+
+async def raw_connect(rig: Rig, flags: int, client_id: bytes, rest: bytes = b"") -> RawClient:
+    """Connect with hand-built CONNECT flags, for what the real client can't do on purpose."""
     reader, writer = await asyncio.open_connection(
         "localhost", rig.port, ssl=ssl.create_default_context(cafile=rig.ca)
     )
-    connect = b"\x00\x04MQTT\x04\x04\x00\x00\x00\x01a\x00\x11focus/desk/bridge\x00\x07offline"
-    writer.write(sim_broker.encode(sim_broker.CONNECT, connect))
-    await sim_broker.read_packet(reader)
+    body = b"\x00\x04MQTT\x04" + bytes([flags]) + b"\x00\x00"
+    body += len(client_id).to_bytes(2) + client_id + rest
+    writer.write(sim_broker.encode(sim_broker.CONNECT, body))
+    return reader, writer
+
+
+async def test_last_will_is_delivered_when_a_client_drops(rig: Rig) -> None:
+    display = rig.display()
+    await display.connect()
+    await display.subscribe("focus/desk/bridge", qos=1)
+    messages = display.messages()
+    will = b"\x00\x11focus/desk/bridge\x00\x07offline"
+    reader, writer = await raw_connect(rig, 0x2C, b"bridge", will)  # will, QoS 1, retained
+    assert (await sim_broker.read_packet(reader))[0] == sim_broker.CONNACK
     writer.close()
-    await until(lambda: rig.broker.retained.get("focus/desk/bridge") == b"offline")
+    async with asyncio.timeout(5):
+        assert await anext(messages) == IncomingMessage("focus/desk/bridge", b"offline")
+    assert rig.get() == (503, "offline")
+    await display.disconnect()
+
+
+async def test_a_persistent_session_holds_qos_1_messages_while_its_client_is_away(
+    rig: Rig,
+) -> None:
+    display = rig.display()
+    await display.connect()
+    await display.subscribe("focus/desk/+", qos=1)
+    await display.disconnect()
+    bridge = rig.client()
+    await bridge.connect()
+    await bridge.publish("focus/desk/heartbeat", "1")  # QoS 0: not held
+    await bridge.publish("focus/desk/finished", "first", qos=1)
+    await bridge.publish("focus/desk/finished", "second", qos=1)
+    display = rig.display()
+    await display.connect()  # no new subscription: the session kept it
+    messages = display.messages()
+    async with asyncio.timeout(5):
+        assert await anext(messages) == IncomingMessage("focus/desk/finished", b"first")
+        assert await anext(messages) == IncomingMessage("focus/desk/finished", b"second")
+    await display.disconnect()
+    await bridge.disconnect()
+
+
+def subscribe_packet(topic_filter: bytes) -> bytes:
+    body = b"\x00\x01" + len(topic_filter).to_bytes(2) + topic_filter + b"\x01"
+    return sim_broker.encode(sim_broker.SUBSCRIBE, body, flags=0x02)
+
+
+async def test_a_clean_session_is_forgotten_when_its_client_leaves(rig: Rig) -> None:
+    reader, writer = await raw_connect(rig, 0x02, b"once")  # clean session
+    assert await sim_broker.read_packet(reader) == (sim_broker.CONNACK, 0, b"\x00\x00")
+    writer.write(subscribe_packet(b"focus/desk/state"))
+    assert (await sim_broker.read_packet(reader))[0] == sim_broker.SUBACK
+    writer.write(sim_broker.encode(sim_broker.DISCONNECT))
+    await reader.read()
+    reader, writer = await raw_connect(rig, 0x00, b"once")
+    assert await sim_broker.read_packet(reader) == (sim_broker.CONNACK, 0, b"\x00\x00")
+    writer.close()
+
+
+async def test_a_reconnecting_client_takes_its_session_over(rig: Rig) -> None:
+    old_reader, old_writer = await raw_connect(rig, 0x00, b"display")
+    await sim_broker.read_packet(old_reader)
+    old_writer.write(subscribe_packet(b"focus/desk/state"))
+    await sim_broker.read_packet(old_reader)
+    reader, writer = await raw_connect(rig, 0x00, b"display")
+    assert await sim_broker.read_packet(reader) == (sim_broker.CONNACK, 0, b"\x01\x00")
+    old_writer.close()
+    bridge = rig.client()
+    await bridge.connect()
+    await bridge.publish("focus/desk/state", "{}", qos=1)
+    kind, _, body = await sim_broker.read_packet(reader)
+    assert (kind, body) == (sim_broker.PUBLISH, b"\x00\x10focus/desk/state\x00\x01{}")
+    writer.close()
+    await bridge.disconnect()
+
+
+@pytest.mark.parametrize(
+    ("topic_filter", "topic", "expected"),
+    [
+        ("focus/desk/state", "focus/desk/state", True),
+        ("focus/desk/state", "focus/desk/command", False),
+        ("focus/+/state", "focus/desk/state", True),
+        ("focus/#", "focus/desk/state", True),
+        ("focus/desk/#", "focus/desk", True),
+        ("focus/desk/state", "focus/desk", False),
+        ("focus/desk", "focus/desk/state", False),
+    ],
+)
+def test_topic_filters(topic_filter: str, topic: str, *, expected: bool) -> None:
+    assert sim_broker.matches(topic_filter, topic) is expected
 
 
 @pytest.mark.parametrize(

@@ -3,19 +3,24 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Where things stand
 
 - **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
-  runs in the desktop simulator against a fake Bridge. Nothing has run against a real TaskNotes,
-  broker or board yet: see "Confirm against the real thing". The design is in
+  runs in the desktop simulator against a fake Bridge. The desktop app (#17) is feature-complete
+  and documented: it shows the focus, Break, meeting-soon, after-meeting and idle Pages, judges
+  the Link and reports offline Pomodoros across a restart, in a window that scales and can stay
+  on top. Nothing has run
+  against a real TaskNotes, broker or board yet: see "Confirm against the real thing". The
+  design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** run the Bridge against a real TaskNotes and broker, then #15 (board config).
+- **Next action:** open the desktop app's native window by hand (see "Confirm against the real
+  thing"), run the Bridge against a real TaskNotes and broker, then #15 (board config).
 
 ## Done
 
@@ -24,8 +29,10 @@ Last updated: 2026-12-06
 - [x] Display UI: all eight LVGL pages at 1024 × 600 with sample data
 - [x] Desktop simulator and the `python -m heads_down.sim` launcher
 - [x] Fake broker (`hatch run sim-broker`) so the real Bridge can drive the simulator
+- [x] Fake broker serves several MQTT clients: topic routing, retained messages on subscribe,
+      last wills and persistent sessions, so a second display can share it (#18, part of #17)
 - [x] Documentation site (Zensical, `docs/site`) with screenshots captured from the simulator
-- [x] Glossary, ADRs 0001–0003 and the design spec
+- [x] Glossary, ADRs 0001–0004 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
 - [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
@@ -39,6 +46,52 @@ Last updated: 2026-12-06
       simulate outages
 - [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
       the display's Skip break button is wired, so #13's follow-up on it is done
+- [x] An offline Pomodoro reported by two displays is recorded once: an overlapping `heads-down:`
+      entry on the Task note covers the interval (#19)
+- [x] Fake Bridge over MQTT (`hatch run sim-bridge --mqtt`): drives an MQTT display through the
+      fake broker with no vault, with `mode` and `link offline|silent|live` (#26, part of #17)
+- [x] Desktop app skeleton (#20, part of #17): the `heads-down-desk` workspace package in `desk/`
+      (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
+      id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
+      NiceGUI's simulated user with the harness broker and fake clock
+- [x] Desktop app idle Pages (#21, part of #17): the agenda with a now line, today's Tasks (click
+      one to send `start_pomodoro`) and a sample now-playing Page, switched by footer links or the
+      Left and Right arrow keys
+- [x] Desktop app window (#25, part of #17): opens with a full 1024 × 600 canvas below the title
+      bar, scales the whole canvas to any window size (letterboxed, down to half size), and a pin
+      toggles always-on-top. Size, position and always-on-top are kept in `desk-window.json`
+      beside `desk.toml`. Driven in a real pywebview window on an Intel Mac (macOS 15): page
+      1024 × 600 at the default size; at 512 × 300 the scale is 0.5, nothing scrolls and the
+      Pause button's center still hits it; a tall window letterboxes; always-on-top is applied;
+      size, position and always-on-top come back at the next start
+- [x] Desktop app Break, meeting-soon and after-meeting Pages (#22, part of #17): Break countdown
+      with the next Task and Skip break when allowed; meeting-soon countdown, carried Pomodoro,
+      "Pause for meeting" and "Not now"; after-meeting "Yes, start" and "No, show agenda"
+- [x] Desktop app Link (#23, part of #17): live, stale and offline judged in the app, the corner
+      indicator, Pause, Resume and start disabled unless live, the disconnected clock with a
+      banner, and reconnecting after a lost broker or sleep. A State is a sign of life as of its
+      `sent_at`, so the retained State resent on reconnect never shows a dead Bridge as live. The
+      display rules only the board's UI stated are now in CONTRACT.md ("Display rules")
+- [x] Desktop app offline Finished messages (#24, part of #17): a countdown that runs out while
+      the Link is not live is reported once, with its real start kept across a pause and resume,
+      as soon as the broker is reachable. The countdown in progress and unsent messages are kept
+      in `desk-countdown.json` beside `desk.toml`, so a restart loses neither and an expired
+      countdown is not shown at 0:00 after it
+- [x] Desktop app fixes found while taking screenshots (part of #27): `heads-down-desk` stopped
+      at start because the aiomqtt client was built before any event loop (now built on first
+      use, in NiceGUI's loop), and every button had the theme's blue text instead of the board's
+      colors
+- [x] Desktop app docs and screenshots (#27, part of #17): a "Desktop app" page on the site
+      (install, `desk.toml`, keychain entry, CA file, running against the fake broker or a real
+      one, the window), the app in the architecture diagrams, and `hatch run screenshots desk`,
+      which captures every Page and two Link-not-live screens from the real app over MQTT in a
+      headless browser
+- [x] Desktop app code-review fixes (#17): a window file without a position no longer stops the
+      app; a Task that left the list before the click landed starts nothing; back-to-back
+      Pomodoros on one Task each get their own `started_at` (contract rule tightened); the fake
+      broker clears a retained message on an empty retained one; now playing's back link reads
+      "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
+      the unreachable placeholder Page and unclear names cleaned up
 
 ## Confirm against the real thing
 
@@ -51,6 +104,39 @@ environment. Give the exact command to run, and tick each one when it is checked
       that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
+- [ ] The desktop app's native window opens and shows the focus Page: with the fake broker and the
+      real Bridge running (see `desk/README.md`), `uv run heads-down-desk --config
+      ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
+      from the window. Checked so far only headless: the real app (settings, lazily built MQTT
+      client, page) against the fake broker and fake Bridge over TLS, rendered in headless
+      Chromium by `hatch run screenshots desk`. Until #27 the command failed at start (no event
+      loop for aiomqtt), so the native window has not yet opened through `heads-down-desk`.
+- [ ] The desktop app's idle Pages look like the board's (compare with
+      `docs/site/assets/screenshots/idle-*.png`): with the fake Bridge over MQTT, `mode idle`, then
+      check the agenda's slot positions and now line, click a Task, and move between the Pages
+      with the footer links and the arrow keys. The tests check content, not pixels. The page
+      rendered headless (`desk-idle-*.png`, #27) matches the board's layout; the window is unchecked.
+- [ ] The desktop app's window on an Apple Silicon Mac, by hand (so far driven only by script on an
+      Intel Mac, with no screenshot): run `uv run heads-down-desk` as above, then check (1) the
+      default window shows the whole 1024 × 600 screen with nothing cut off under the title bar;
+      (2) dragging a window edge scales the whole screen, keeping its shape, with no scrollbars;
+      (3) at the smallest size the countdown is readable and Pause works; (4) the pin in the
+      bottom-left corner keeps the window above others and is still on after quitting and
+      starting again; (5) the window reopens where it was left and at the same size. The default
+      size assumes a 28 px title bar; a different one shows as a sliver of background.
+- [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
+      fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
+      meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`. The
+      page rendered headless (`desk-*.png`, #27) matches; the window is unchecked.
+- [ ] The desktop app reconnects after the Mac sleeps: with the app connected to the fake broker
+      and the Bridge running, sleep the Mac for a minute, wake it, and check that the indicator
+      clears within about 20 s (keepalive, then the 5 s retry) without touching the app. Also stop
+      the Bridge with `kill -9` and check that "Bridge not responding" then "Bridge offline" show
+      while a running Pomodoro keeps counting.
+- [ ] The desktop app reports a Pomodoro that ends while the Bridge is down: with the fake broker,
+      start a short Pomodoro from the real Bridge, stop the Bridge, quit the app, wait for the
+      Pomodoro to end, start the app again (a clock, not 0:00), then start the Bridge and check
+      that the Task note gets one `heads-down:` time entry.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
@@ -66,11 +152,15 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 ## Next up
 
-Tracked as sub-issues of #1. Both remaining tickets need the real board, so they are for a human.
+Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
-2. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
+1. Desktop app (#17): merge `spec/17-desktop-app`, then check the native window by hand.
+2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
+3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
+4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+   sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
+   Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
 ## Later
 

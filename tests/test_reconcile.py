@@ -31,6 +31,7 @@ Body line one.
 Body line two.
 """
 ENTRY = "startTime: '2026-01-05T08:00:00.000Z'"
+MARKED = "description: 'heads-down:"
 
 type MakeBridge = Callable[[], Bridge]
 
@@ -280,4 +281,59 @@ async def test_what_cannot_be_recorded_is_dropped_without_touching_the_vault(
     await send(display, message)
 
     assert {p: p.read_bytes() for p in tmp_path.rglob("*.md")} == before
+    run.cancel()
+
+
+async def test_one_pomodoro_reported_by_two_displays_records_one_entry(
+    make_bridge: MakeBridge, vault: TempVault, display: FakeMqttClient
+) -> None:
+    vault.write_task(TASK, NOTE)
+    run = asyncio.create_task(make_bridge().run())
+    await settle()
+
+    await send(display, finished())
+    await send(display, finished(start=START + timedelta(seconds=3)))
+
+    text = read(vault)
+    assert text.count(MARKED) == 1
+    assert ENTRY in text
+    run.cancel()
+
+
+async def test_two_separate_pomodoros_on_one_task_are_both_recorded(
+    make_bridge: MakeBridge, vault: TempVault, display: FakeMqttClient
+) -> None:
+    vault.write_task(TASK, NOTE)
+    run = asyncio.create_task(make_bridge().run())
+    await settle()
+
+    await send(display, finished())
+    await send(display, finished(start=END))
+
+    text = read(vault)
+    assert text.count(MARKED) == 2
+    assert "startTime: '2026-01-05T08:25:00.000Z'" in text
+    run.cancel()
+
+
+async def test_only_a_readable_overlapping_entry_the_bridge_wrote_covers_the_interval(
+    make_bridge: MakeBridge, vault: TempVault, display: FakeMqttClient
+) -> None:
+    note = NOTE.replace(
+        "status: open\n",
+        "status: open\ntimeEntries:\n"
+        "  - startTime: '2026-01-05T08:01:00.000Z'\n"
+        "    endTime: '2026-01-05T08:20:00.000Z'\n"
+        "    description: tracked by hand\n"
+        "  - startTime: '2026-01-05T08:01:00.000Z'\n"
+        "    endTime: later\n"
+        "    description: 'heads-down: Pomodoro finished while the Bridge was away'\n",
+    )
+    vault.write_task(TASK, note)
+    run = asyncio.create_task(make_bridge().run())
+    await settle()
+
+    await send(display, finished())
+
+    assert read(vault).count(ENTRY) == 1
     run.cancel()

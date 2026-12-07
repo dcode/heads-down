@@ -1,0 +1,11 @@
+# Copy to ~/.config/heads-down/desk.toml (outside the repository) and edit.
+# The password never goes in this file: store it in the keychain under the service "heads-down":
+#   keyring set heads-down desk-mqtt-password
+
+[mqtt]
+host = "broker.example.invalid"
+port = 8883                             # optional, default 8883 (TLS)
+username = "desk"
+ca_file = "~/.config/heads-down/ca.pem" # the CA that signed the broker's certificate
+# client_id = "heads-down-desk"   # optional; the persistent session is kept under this id
+# keepalive_s = 15                # optional

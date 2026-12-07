@@ -167,6 +167,69 @@ def _secret(secrets: SecretsProvider, name: str) -> str:
     return value
 
 
+def read_toml(path: Path) -> dict[str, Any]:
+    """Read a TOML config file.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its top-level table.
+
+    Raises:
+        ConfigError: If the file is unreadable or not valid TOML.
+    """
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        msg = f"cannot read config file {path}: {error.strerror}"
+        raise ConfigError(msg) from None
+    except tomllib.TOMLDecodeError as error:
+        msg = f"config file {path} is not valid TOML: {error}"
+        raise ConfigError(msg) from None
+
+
+def load_mqtt(
+    data: dict[str, Any],
+    secrets: SecretsProvider,
+    *,
+    default_client_id: str,
+    password_key: str = MQTT_PASSWORD_KEY,
+) -> MqttConfig:
+    """Read the `[mqtt]` table and the broker password.
+
+    Shared by every MQTT client in the project (the Bridge and the desktop display), so they all
+    validate broker settings and report problems the same way.
+
+    Args:
+        data: The config file's top-level table.
+        secrets: Where to read the password.
+        default_client_id: The client id when the table does not set one.
+        password_key: The keychain entry that holds the password.
+
+    Returns:
+        The broker settings.
+
+    Raises:
+        ConfigError: Naming the missing or invalid setting, the missing CA file or the missing
+            keychain entry.
+    """
+    mqtt = _table(data, "mqtt")
+    ca_file = _path(mqtt, "mqtt", "ca_file")
+    if not ca_file.is_file():
+        msg = f"mqtt.ca_file does not exist: {ca_file}"
+        raise ConfigError(msg)
+    return MqttConfig(
+        host=_str(mqtt, "mqtt", "host"),
+        port=_positive(mqtt, "mqtt", "port", DEFAULT_PORT),
+        username=_str(mqtt, "mqtt", "username"),
+        password=_secret(secrets, password_key),
+        ca_file=ca_file,
+        client_id=mqtt.get("client_id", default_client_id),
+        keepalive_s=_positive(mqtt, "mqtt", "keepalive_s", KEEPALIVE_S),
+    )
+
+
 def load_config(path: Path, secrets: SecretsProvider) -> Config:
     """Read the TOML config at `path` and fetch the secrets it needs.
 
@@ -181,16 +244,8 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
         ConfigError: If the file is unreadable or invalid, the CA file is missing, or a secret
             is not in the keychain.
     """
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except OSError as error:
-        msg = f"cannot read config file {path}: {error.strerror}"
-        raise ConfigError(msg) from None
-    except tomllib.TOMLDecodeError as error:
-        msg = f"config file {path} is not valid TOML: {error}"
-        raise ConfigError(msg) from None
-
-    mqtt = _table(data, "mqtt")
+    data = read_toml(path)
+    mqtt = load_mqtt(data, secrets, default_client_id=DEFAULT_CLIENT_ID)
     tasknotes = _table(data, "tasknotes")
     vault = _table(data, "vault")
     bridge = data.get("bridge", {})
@@ -198,21 +253,8 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
         msg = "[bridge] must be a table"
         raise ConfigError(msg)
 
-    ca_file = _path(mqtt, "mqtt", "ca_file")
-    if not ca_file.is_file():
-        msg = f"mqtt.ca_file does not exist: {ca_file}"
-        raise ConfigError(msg)
-
     return Config(
-        mqtt=MqttConfig(
-            host=_str(mqtt, "mqtt", "host"),
-            port=_positive(mqtt, "mqtt", "port", DEFAULT_PORT),
-            username=_str(mqtt, "mqtt", "username"),
-            password=_secret(secrets, MQTT_PASSWORD_KEY),
-            ca_file=ca_file,
-            client_id=mqtt.get("client_id", DEFAULT_CLIENT_ID),
-            keepalive_s=_positive(mqtt, "mqtt", "keepalive_s", KEEPALIVE_S),
-        ),
+        mqtt=mqtt,
         tasknotes=TaskNotesConfig(
             url=_str(tasknotes, "tasknotes", "url"),
             token=_secret(secrets, TASKNOTES_TOKEN_KEY),
