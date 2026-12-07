@@ -11,8 +11,8 @@ Last updated: 2026-12-07
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus Page so far. Nothing has run against a real TaskNotes,
-  broker or board yet: see "Confirm against the real thing". The design is in
+  focus, Break, meeting-soon and after-meeting Pages so far. Nothing has run against a real
+  TaskNotes, broker or board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
@@ -50,6 +50,9 @@ Last updated: 2026-12-07
       (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
       id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
       NiceGUI's simulated user with the harness broker and fake clock
+- [x] Desktop app Break, meeting-soon and after-meeting Pages (#22, part of #17): Break countdown
+      with the next Task and Skip break when allowed; meeting-soon countdown, carried Pomodoro,
+      "Pause for meeting" and "Not now"; after-meeting "Yes, start" and "No, show agenda"
 
 ## Confirm against the real thing
 
@@ -67,6 +70,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
       from the window. Checked so far only headless: the page served on loopback, and the app's
       MQTT client against the fake broker over TLS.
+- [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
+      fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
+      meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
