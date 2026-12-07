@@ -86,6 +86,12 @@ html, body {{ margin: 0; height: 100%; overflow: hidden; background: {BG}; }}
 
 CONTROL_LABELS = {CommandName.PAUSE: "Pause", CommandName.RESUME: "Resume"}
 CONTROL_ICONS = {CommandName.PAUSE: "pause", CommandName.RESUME: "play_arrow"}
+BACK_LABELS = {
+    Page.AGENDA: "\u2039 Agenda",
+    Page.TASKS: "\u2039 Tasks",
+    Page.DISCONNECTED: "\u2039 Clock",
+}
+"""What a back link says, named for the Page it returns to."""
 
 
 class Shown:
@@ -114,6 +120,7 @@ class Shown:
     slots = BindableProperty()
     now_y = BindableProperty()
     tasks = BindableProperty()
+    back_text = BindableProperty()
 
     def __init__(self) -> None:
         """Start on the disconnected Page, with the Link offline."""
@@ -145,6 +152,7 @@ class Shown:
         self.slots = screen.slots
         self.now_y = screen.now_y
         self.tasks = screen.tasks
+        self.back_text = "" if screen.back_to is None else BACK_LABELS[screen.back_to]
 
 
 def _page(shown: Shown, page: Page) -> ui.element:
@@ -478,20 +486,26 @@ def _now_look(now_y: int | None) -> tuple[str, str]:
     return "", f"left: 116px; top: {now_y - 7}px; width: 860px; height: 13px"
 
 
-def _footer(desk: DeskApp, page: Page, back: str, forward: str) -> None:
-    """Draw an idle Page's footer: where it sits among the idle Pages and the way to the others."""
+def _footer(shown: Shown, desk: DeskApp, page: Page, forward: str) -> None:
+    """Draw a multi-Page footer: where the Page sits among the idle Pages and the way to the others.
+
+    The back link is named for the Page it returns to, which depends on the Mode on screen.
+    """
     for index, each in enumerate(IDLE_PAGES):
         ui.element("div").classes("at").style(
             f"left: {488 + 18 * index}px; top: 554px; width: 12px; height: 12px;"
             f" border-radius: 50%; background: {INK if each is page else BORDER}"
         )
-    for text, step, side in ((back, -1, "left: 48px"), (forward, 1, "right: 48px")):
-        if text:
-            ui.button(text, on_click=lambda step=step: desk.turn(step), color=None).props(
-                "flat no-caps unelevated"
-            ).classes("at small").mark("back" if step < 0 else "forward").style(
-                f"{side}; top: 540px; height: 40px; color: {QUIET}"
-            )
+    link = "flat no-caps unelevated"
+    ui.button(on_click=lambda: desk.turn(-1), color=None).props(link).classes("at small").mark(
+        "back"
+    ).style(f"left: 48px; top: 540px; height: 40px; color: {QUIET}").bind_text_from(
+        shown, "back_text"
+    ).bind_visibility_from(shown, "back_text", backward=bool)
+    if forward:
+        ui.button(forward, on_click=lambda: desk.turn(1), color=None).props(link).classes(
+            "at small"
+        ).mark("forward").style(f"right: 48px; top: 540px; height: 40px; color: {QUIET}")
 
 
 def _agenda(shown: Shown, desk: DeskApp) -> None:
@@ -547,7 +561,7 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f" background: {color}"
             )
             ui.label(text).classes("at small").style(f"left: {left + 22}px; top: 546px")
-        _footer(desk, Page.AGENDA, "", "Tasks \u203a")
+        _footer(shown, desk, Page.AGENDA, "Tasks \u203a")
 
 
 def _tasks(shown: Shown, desk: DeskApp) -> None:
@@ -591,7 +605,7 @@ def _tasks(shown: Shown, desk: DeskApp) -> None:
                     f"left: 862px; top: 10px; width: 54px; height: 54px; border-radius: 50%;"
                     f" background: {RED_TINT}; color: {FOCUS_RED}; line-height: 54px"
                 )
-        _footer(desk, Page.TASKS, "\u2039 Agenda", "Now playing \u203a")
+        _footer(shown, desk, Page.TASKS, "Now playing \u203a")
 
 
 def _now_playing(shown: Shown, desk: DeskApp) -> None:
@@ -663,7 +677,7 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
             f" background: linear-gradient(to right, {INK_SOFT} 65%, {TRACK} 65%)"
         )
         ui.label("65").classes("at small").style("right: 48px; top: 492px")
-        _footer(desk, Page.NOW_PLAYING, "\u2039 Tasks", "")
+        _footer(shown, desk, Page.NOW_PLAYING, "")
 
 
 KEY_STEPS = {"ArrowLeft": -1, "ArrowRight": 1}

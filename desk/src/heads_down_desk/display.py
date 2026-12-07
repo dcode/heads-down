@@ -148,6 +148,8 @@ class Screen:
         carried: The line about a Pomodoro carried into meeting-soon, empty when there is none.
         pause_for_meeting: Whether meeting-soon offers to pause a running Pomodoro.
         offer: The id of the Task after-meeting offers to start, `None` when nothing is queued.
+        back_to: The Page the back link returns to, within the Mode on screen, or `None` on its
+            first Page.
     """
 
     page: Page
@@ -169,6 +171,7 @@ class Screen:
     carried: str = ""
     pause_for_meeting: bool = False
     offer: str | None = None
+    back_to: Page | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -417,7 +420,10 @@ class Display:
         """Return what to show at `now`."""
         self._judge(now)
         link = self.link(now)
-        return replace(self._page(now, link), link=link)
+        page = self._page(now, link)
+        pages = MODE_PAGES.get(self._shown_mode, ())
+        back_to = pages[self._choice - 1] if self._choice > 0 else None
+        return replace(page, link=link, back_to=back_to)
 
     def _shows_state(self, state: State, now: datetime, link: Link) -> bool:
         """Whether the State's own Page is up, rather than the disconnected clock."""

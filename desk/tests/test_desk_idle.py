@@ -305,3 +305,19 @@ async def test_the_disconnected_clock_leads_to_now_playing_and_back(
     await publish_state(bridge, idle(clock))
     await user.should_see("Tasks \u203a")
     await user.should_not_see("Low Light")
+
+
+async def test_now_playing_names_the_page_its_back_link_returns_to(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    user.find(marker="now-playing").click()
+    await user.should_see("\u2039 Clock")
+    await user.should_not_see("\u2039 Tasks")
+    user.find(marker="back").click()
+    await user.should_see("This screen updates as soon as the Bridge is back.")
+
+    await publish_state(bridge, idle(clock))
+    press(user, "ArrowRight")
+    press(user, "ArrowRight")
+    await user.should_see("\u2039 Tasks")
+    await user.should_not_see("\u2039 Clock")

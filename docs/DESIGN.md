@@ -309,10 +309,12 @@ unchanged and depends on the Bridge package, never the other way round.
 - **Page choice follows the Mode on screen**, not the State's Mode: idle and disconnected each
   start on their first Page (agenda, clock) whenever they come on screen, so the idle agenda
   returns after a Link loss. Disconnected has a second Page, now playing, as on the board ("Now
-  playing ›" or the arrow keys); its back button is labeled for idle ("‹ Tasks") but goes back to
-  the clock. Task rows, "Yes, start" and Pause/Resume are disabled unless the Link is live, and
-  "Pause for meeting" is hidden; in practice idle and after-meeting give way to the disconnected
-  clock as soon as the Link is not live, since nothing counts down there.
+  playing ›" or the arrow keys). A back link is named for the Page it returns to, which `Display`
+  gives as `Screen.back_to`: now playing reads "‹ Clock" when reached from the clock and "‹ Tasks"
+  from idle. The board labels both "‹ Tasks". Task rows, "Yes, start" and Pause/Resume are
+  disabled unless the Link is live, and "Pause for meeting" is hidden; in practice idle and
+  after-meeting give way to the disconnected clock as soon as the Link is not live, since nothing
+  counts down there.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
   checked by hand.
