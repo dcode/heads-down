@@ -186,6 +186,10 @@ class Countdown:
     finished_for: datetime | None = None
 
 
+CONTINUITY_S = 2
+"""How far, in seconds, a State's time to go may differ from the last one's and still carry on
+the same countdown: `remaining_s` is rounded to whole seconds."""
+
 LOCAL_MINUTE = "%Y-%m-%dT%H:%M"
 """The contract's local wall-clock format for a Meeting's start and end."""
 
@@ -265,8 +269,19 @@ def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> str:
     return f"Pomodoro {status}{title} · {clock_text(seconds_left(timer, now))} left"
 
 
+def _left_at(timer: Timer, at: datetime) -> float:
+    """Return the seconds a countdown has to go at `at`: held while paused, else to `ends_at`."""
+    if timer.ends_at is None:
+        return timer.remaining_s or 0
+    return (timer.ends_at - at).total_seconds()
+
+
 def _same_countdown(before: State | None, after: State) -> bool:
-    """Whether `after` carries on `before`'s countdown: the same kind, Task and length."""
+    """Whether `after` carries on `before`'s countdown, through any pause or resume.
+
+    It must have the same kind, Task and length, and, as of `after`'s `sent_at`, as much time to
+    go as `before`'s would have had: a new countdown of the same length does not.
+    """
     old, new = (None if before is None else before.timer), after.timer
     return (
         before is not None
@@ -275,6 +290,7 @@ def _same_countdown(before: State | None, after: State) -> bool:
         and old.kind is new.kind
         and old.duration_s == new.duration_s
         and (before.task and before.task.id) == (after.task and after.task.id)
+        and abs(_left_at(old, after.sent_at) - _left_at(new, after.sent_at)) <= CONTINUITY_S
     )
 
 

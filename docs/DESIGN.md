@@ -285,7 +285,11 @@ unchanged and depends on the Bridge package, never the other way round.
   ("Bridge not responding"), not `offline`, which is accurate: the broker is reachable and no
   `offline` status has arrived.
 - **Finished messages (#24).** `Display` remembers each countdown's real start and says when a
-  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). `DeskApp` keeps
+  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). A State carries
+  on the last countdown only if its time to go, as of its `sent_at`, matches what the last one had
+  left (within 2 s): matching kind, Task and length alone kept the first start for back-to-back
+  Pomodoros on one Task, so the second reported too long an interval (code review of #17). Both
+  times come from the Bridge's clock, so clock skew does not matter. `DeskApp` keeps
   due messages in an outbox and publishes them, oldest first, at QoS 1 as soon as its broker
   connection is up (at once if it is, so the broker holds them for an absent Bridge), dropping
   each only once the publish succeeds. The countdown in progress (the last State with a timer, its

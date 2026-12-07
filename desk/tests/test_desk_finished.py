@@ -86,6 +86,32 @@ async def test_a_new_pomodoro_on_another_task_gets_its_own_start(
     ]
 
 
+async def test_back_to_back_pomodoros_on_one_task_each_get_their_own_start(
+    user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
+):
+    await publish_state(bridge, focus(clock, left_s=1500))
+    await advance_live(bridge, clock, 1500)
+    await publish_state(bridge, focus(clock, left_s=1500))  # a new one, at 09:25:00
+
+    await clock.advance(1501)
+
+    assert finished(broker) == [Finished(TimerKind.POMODORO, at("09:25:00"), at("09:50:00"), TASK)]
+
+
+async def test_a_new_pomodoro_started_and_paused_unseen_gets_its_own_start(
+    user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
+):
+    await publish_state(bridge, focus(clock, left_s=1500))
+    await advance_live(bridge, clock, 1500)
+    await publish_state(bridge, focus(clock, left_s=1400, paused=True))  # 100 s into a new one
+    await advance_live(bridge, clock, 60)
+    await publish_state(bridge, focus(clock, left_s=1400))
+
+    await clock.advance(1401)
+
+    assert finished(broker) == [Finished(TimerKind.POMODORO, at("09:23:20"), at("09:49:20"), TASK)]
+
+
 async def test_a_break_is_reported_without_a_task(
     user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
 ):

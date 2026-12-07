@@ -152,6 +152,9 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
+4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+   sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
+   Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
 ## Later
 
