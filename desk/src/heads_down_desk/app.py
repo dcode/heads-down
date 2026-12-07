@@ -97,7 +97,7 @@ class DeskApp:
     def turn(self, step: int) -> None:
         """Move between the idle Pages, `step` Pages forward or back."""
         self._display.turn(step)
-        self._show()
+        self._refresh()
 
     async def send(self, command: CommandName, task_id: str | None = None) -> None:
         """Publish a Command for the Bridge.
@@ -137,7 +137,7 @@ class DeskApp:
     async def _follow(self) -> None:
         """Follow the broker until the connection is lost (or the app stops)."""
         self._display.connected(self._clock.now())
-        self._show()
+        self._refresh()
         try:
             for topic in SUBSCRIPTIONS:
                 await self._client.subscribe(topic.name, topic.qos)
@@ -150,7 +150,7 @@ class DeskApp:
         finally:
             self._online = False
             self._display.lost(self._clock.now())
-            self._show()
+            self._refresh()
             with contextlib.suppress(MqttError):
                 await self._client.disconnect()
 
@@ -168,12 +168,12 @@ class DeskApp:
                 log.warning("ignoring a State that breaks the contract: %s", error)
                 return
             self._display.apply(state, now)
-        self._show()
+        self._refresh()
 
     async def _tick(self) -> None:
         while True:
             await self._clock.sleep(TICK_S)
-            self._show()
+            self._refresh()
             await self._report()
 
     async def _report(self) -> None:
@@ -197,11 +197,14 @@ class DeskApp:
     def _save(self) -> None:
         self._saved.save(Saved(self._display.countdown, tuple(self._unsent)))
 
-    def _show(self) -> None:
+    def _refresh(self) -> None:
+        """Queue any Finished message now due, save what must survive a restart, and show."""
         now = self._clock.now()
-        if (message := self._display.finished(now)) is not None:
+        if (message := self._display.take_finished(now)) is not None:
             self._unsent.append(message)
         self._save()
-        screen = self._display.screen(now)
+        self._show(self._display.screen(now))
+
+    def _show(self, screen: Screen) -> None:
         for watcher in self._watchers:
             watcher(screen)

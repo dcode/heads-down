@@ -127,7 +127,7 @@ class Screen:
 
     Attributes:
         page: Which Page is up.
-        countdown: Time left as `m:ss`, minutes growing past 59.
+        time_left: The countdown's time to go as `m:ss`, minutes growing past 59.
         task: The current Task's title.
         control: The Command the focus Page's button sends (`pause` or `resume`).
         link: The Link; the indicator shows whenever it is not live, and Commands in
@@ -150,7 +150,7 @@ class Screen:
     """
 
     page: Page
-    countdown: str = ""
+    time_left: str = ""
     task: str = ""
     control: CommandName | None = None
     link: Link = Link.LIVE
@@ -384,8 +384,8 @@ class Display:
         self._started_at = countdown.started_at
         self._finished_for = countdown.finished_for
 
-    def finished(self, now: datetime) -> Finished | None:
-        """Return the Finished message due at `now`, at most once per countdown.
+    def take_finished(self, now: datetime) -> Finished | None:
+        """Return the Finished message due at `now` and mark it sent, so it is due only once.
 
         One is due when the State's running timer has run out while the Link is not live.
         """
@@ -455,14 +455,14 @@ class Display:
                 running = timer.status is TimerStatus.RUNNING
                 return Screen(
                     Page.FOCUS,
-                    countdown=clock_text(seconds_left(timer, now)),
+                    time_left=clock_text(seconds_left(timer, now)),
                     task=task.title,
                     control=CommandName.PAUSE if running else CommandName.RESUME,
                 )
             case State(mode=Mode.BREAK, timer=Timer() as timer):
                 return Screen(
                     Page.BREAK,
-                    countdown=clock_text(seconds_left(timer, now)),
+                    time_left=clock_text(seconds_left(timer, now)),
                     task=state.task.title if state.task else "",
                     skip_break=state.skip_break_allowed,
                 )

@@ -97,7 +97,7 @@ class Shown:
     """The current Screen, as properties NiceGUI elements bind to."""
 
     page = BindableProperty()
-    countdown = BindableProperty()
+    time_left = BindableProperty()
     task = BindableProperty()
     control = BindableProperty()
     control_label = BindableProperty()
@@ -128,7 +128,7 @@ class Shown:
         """Take a new Screen; bound elements update straight away."""
         control = screen.control or CommandName.PAUSE
         self.page = screen.page
-        self.countdown = screen.countdown
+        self.time_left = screen.time_left
         self.task = screen.task
         self.control = control
         self.control_label = CONTROL_LABELS[control]
@@ -218,7 +218,7 @@ def _ring(shown: Shown, color: str, caption: str, caption_color: str, *, marker:
     ui.label().classes("at").mark(marker).style(
         "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
         " font-weight: 700; line-height: 1"
-    ).bind_text_from(shown, "countdown")
+    ).bind_text_from(shown, "time_left")
     ui.label(caption).classes("at caption").style(
         f"left: 56px; top: 366px; width: 440px; text-align: center; color: {caption_color}"
     )
