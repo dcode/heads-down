@@ -11,9 +11,9 @@ Last updated: 2026-12-07
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus, Break, meeting-soon, after-meeting and idle Pages and judges the Link so far. Nothing
-  has run against a real TaskNotes, broker or board yet: see "Confirm against the real thing".
-  The design is in
+  focus, Break, meeting-soon, after-meeting and idle Pages and judges the Link so far, in a
+  window that scales and can stay on top. Nothing has run against a real TaskNotes, broker or
+  board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
@@ -54,6 +54,13 @@ Last updated: 2026-12-07
 - [x] Desktop app idle Pages (#21, part of #17): the agenda with a now line, today's Tasks (click
       one to send `start_pomodoro`) and a sample now-playing Page, switched by footer links or the
       Left and Right arrow keys
+- [x] Desktop app window (#25, part of #17): opens with a full 1024 × 600 canvas below the title
+      bar, scales the whole canvas to any window size (letterboxed, down to half size), and a pin
+      toggles always-on-top. Size, position and always-on-top are kept in `desk-window.json`
+      beside `desk.toml`. Driven in a real pywebview window on an Intel Mac (macOS 15): page
+      1024 × 600 at the default size; at 512 × 300 the scale is 0.5, nothing scrolls and the
+      Pause button's center still hits it; a tall window letterboxes; always-on-top is applied;
+      size, position and always-on-top come back at the next start
 - [x] Desktop app Break, meeting-soon and after-meeting Pages (#22, part of #17): Break countdown
       with the next Task and Skip break when allowed; meeting-soon countdown, carried Pomodoro,
       "Pause for meeting" and "Not now"; after-meeting "Yes, start" and "No, show agenda"
@@ -83,6 +90,14 @@ environment. Give the exact command to run, and tick each one when it is checked
       `docs/site/assets/screenshots/idle-*.png`): with the fake Bridge over MQTT, `mode idle`, then
       check the agenda's slot positions and now line, click a Task, and move between the Pages
       with the footer links and the arrow keys. The tests check content, not pixels.
+- [ ] The desktop app's window on an Apple Silicon Mac, by hand (so far driven only by script on an
+      Intel Mac, with no screenshot): run `uv run heads-down-desk` as above, then check (1) the
+      default window shows the whole 1024 × 600 screen with nothing cut off under the title bar;
+      (2) dragging a window edge scales the whole screen, keeping its shape, with no scrollbars;
+      (3) at the smallest size the countdown is readable and Pause works; (4) the pin in the
+      bottom-left corner keeps the window above others and is still on after quitting and
+      starting again; (5) the window reopens where it was left and at the same size. The default
+      size assumes a 28 px title bar; a different one shows as a sliver of background.
 - [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
       fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
       meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`.
@@ -108,9 +123,8 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Desktop app (#17): Link and disconnected
-   behavior (#23), offline Finished messages that survive a restart (#24), the resizable,
-   always-on-top window (#25) and docs (#27).
+1. Desktop app (#17): Link and disconnected behavior (#23), offline Finished messages that
+   survive a restart (#24) and docs (#27).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.

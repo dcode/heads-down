@@ -15,6 +15,7 @@ from heads_down_desk.config import (
     default_config_path,
     load_desk_config,
 )
+from heads_down_desk.window import DeskWindow
 
 if TYPE_CHECKING:
     from heads_down.config import MqttConfig
@@ -88,10 +89,10 @@ class Recorder:
     """Stands in for opening the window."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[DeskApp, dict[str, Any]]] = []
+        self.calls: list[tuple[DeskApp, DeskWindow, dict[str, Any]]] = []
 
-    def __call__(self, desk: DeskApp, options: dict[str, Any]) -> None:
-        self.calls.append((desk, options))
+    def __call__(self, desk: DeskApp, window: DeskWindow, options: dict[str, Any]) -> None:
+        self.calls.append((desk, window, options))
 
 
 def test_main_opens_the_window_on_a_free_loopback_port(tmp_path: Path, ca_file: Path):
@@ -112,12 +113,43 @@ def test_main_opens_the_window_on_a_free_loopback_port(tmp_path: Path, ca_file: 
 
     assert code == 0
     assert [config.client_id for config in built] == ["heads-down-desk"]
-    [(_, options)] = start.calls
+    [(_, _, options)] = start.calls
     assert options["host"] == "127.0.0.1"
     assert options["native"] is True
     assert options["reload"] is False
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", options["port"]))
+
+
+def test_the_window_opens_where_it_was_left(tmp_path: Path, ca_file: Path):
+    DeskWindow(tmp_path / "desk-window.json").resized(700, 438)
+    start = Recorder()
+
+    cli.main(
+        ["--config", str(write(tmp_path, GOOD, ca_file))],
+        secrets=secrets(),
+        make_client=lambda config: InMemoryBroker().client(config.client_id),
+        start=start,
+    )
+
+    [(_, window, options)] = start.calls
+    assert options["window_size"] == (700, 438)
+    window.moved(5, 6)
+    assert DeskWindow(tmp_path / "desk-window.json").position == (5, 6)
+
+
+def test_a_first_start_opens_the_full_canvas(tmp_path: Path, ca_file: Path):
+    start = Recorder()
+
+    cli.main(
+        ["--config", str(write(tmp_path, GOOD, ca_file))],
+        secrets=secrets(),
+        make_client=lambda config: InMemoryBroker().client(config.client_id),
+        start=start,
+    )
+
+    [(_, _, options)] = start.calls
+    assert options["window_size"] == (1024, 628)
 
 
 def test_main_reports_a_missing_setting_by_name(

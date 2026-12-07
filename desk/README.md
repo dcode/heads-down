@@ -19,8 +19,19 @@ back to the agenda; and the three idle Pages:
 Move between them with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the Left and Right arrow
 keys. Idle always begins on the agenda, and the Page you pick stays while new States arrive.
 
-Other Modes show their name on a placeholder Page, and the window does not yet scale or stay on
-top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+Other Modes show their name on a placeholder Page. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+
+## The window
+
+The window opens with the board's full 1024 × 600 screen below the title bar. Resize it to any
+size and the whole screen scales to fit, keeping its shape, with the rest of the window filled
+with the background; nothing reflows and nothing scrolls. It goes down to half size, where every
+control still works.
+
+The pin in the bottom-left corner keeps the window above other windows; click it again to turn
+that off. The choice, the window's size and its position are kept in `desk-window.json` beside the
+settings file (by default `~/.config/heads-down/desk-window.json`) and restored at the next start.
+Delete that file to go back to the default size and placement.
 
 It judges the Link to the Bridge itself, by the rules in
 [docs/CONTRACT.md](../docs/CONTRACT.md#display-rules). Whenever the Link isn't live a corner
