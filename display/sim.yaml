@@ -28,13 +28,18 @@ display:
 touchscreen:
   - platform: sdl
     id: sim_touch
+    # Sample the mouse often: a quick click is only seen if a sample lands while the button is down.
+    update_interval: 10ms
     # Logged so a click that never arrives is easy to tell from one that arrives and does nothing.
     on_touch:
       - logger.log:
+          level: INFO
           format: "touch at (%d, %d)"
           args: ['touch.x', 'touch.y']
     on_release:
-      - logger.log: "touch released"
+      - logger.log:
+          level: INFO
+          format: "touch released"
 
 # ESPHome's `host` platform has no `mqtt` component, so the simulator talks to the fake Bridge
 # (`uv run heads-down-sim-bridge`) over HTTP instead. The messages are the contract's State and
@@ -157,5 +162,7 @@ lvgl:
                 text_font: f_small
                 text_color: 0x9AA3AE
           on_click:
-            - logger.log: "sim: next screen"
+            - logger.log:
+                level: INFO
+                format: "sim: next screen"
             - lvgl.page.next:
