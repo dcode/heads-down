@@ -7,7 +7,7 @@ Command. The real board uses MQTT; only the transport differs.
 
 Usage::
 
-    uv run heads-down-sim-bridge                 # serve on 127.0.0.1:8765, start idle
+    uv run heads-down-sim-bridge                 # serve on 127.0.0.1:8766, start idle
     uv run heads-down-sim-bridge --mode focus    # start in another Mode
 
 While it runs, type ``mode focus`` (or any Mode name) to force a Mode, and ``link offline`` or
@@ -45,7 +45,8 @@ from heads_down.contract import (
 )
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 8766
+"""Not 8765: the real Bridge listens there for TaskNotes webhooks."""
 POMODORO_S = 1500
 BREAK_S = 300
 MEETING_LEAD_S = 300
@@ -329,17 +330,35 @@ async def _read_request(reader: asyncio.StreamReader) -> tuple[str, str, bytes] 
     return parts[0], parts[1], body
 
 
+type Handler = Callable[[str, str, bytes], tuple[int, str]]
+"""Answers one request's method, path and body with a status and a response body."""
+
+
 async def serve_connection(
     bridge: FakeBridge,
     clock: Callable[[], datetime],
     reader: asyncio.StreamReader,
     writer: _Writer,
 ) -> None:
+    """Serve one HTTP request for the fake Bridge on a connection, then close it."""
+    await serve_request(lambda *request: handle(bridge, *request, clock()), reader, writer)
+
+
+async def serve_http(handler: Handler, host: str, port: int) -> asyncio.Server:
+    """Listen for the simulator's requests and answer them with ``handler``."""
+
+    async def on_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await serve_request(handler, reader, writer)
+
+    return await asyncio.start_server(on_connect, host, port)
+
+
+async def serve_request(handler: Handler, reader: asyncio.StreamReader, writer: _Writer) -> None:
     """Serve one HTTP request on a connection, then close it."""
     request = await _read_request(reader)
     status, body = 400, "bad request"
     if request is not None:
-        status, body = handle(bridge, *request, clock())
+        status, body = handler(*request)
     payload = body.encode()
     head = (
         f"HTTP/1.1 {status} {_REASONS[status]}\r\n"

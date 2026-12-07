@@ -23,6 +23,7 @@ Last updated: 2026-12-06
       CI on Linux and macOS, tag releases, Dependabot
 - [x] Display UI: all eight LVGL pages at 1024 × 600 with sample data
 - [x] Desktop simulator and the `python -m heads_down.sim` launcher
+- [x] Fake broker (`hatch run sim-broker`) so the real Bridge can drive the simulator
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)

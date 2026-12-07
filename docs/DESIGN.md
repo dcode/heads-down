@@ -224,3 +224,10 @@ Findings, probe results and context that explain the decisions above.
 - Time blocks live under `timeblocks` in the daily note's frontmatter, with `HH:MM` times. Meeting
   notes carry `title`, `date` and local `start`/`end` (`YYYY-MM-DDTHH:MM`).
 - The earlier openHASP plan and its page definitions are obsolete.
+
+### Real Bridge with the simulator
+
+`sim_broker` is a minimal MQTT 3.1.1 broker for one Bridge, bridged to the simulator's HTTP. It
+exists because ESPHome's `host` platform has no `mqtt` component. It speaks TLS with a generated
+CA so the Bridge needs no test-only setting, and it avoids a broker install or a new dependency.
+The simulator's HTTP port is 8766 so it doesn't collide with the Bridge's webhook port.

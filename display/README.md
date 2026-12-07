@@ -57,7 +57,7 @@ local HTTP instead, carrying the contract's State and Command JSON unchanged (se
 [DESIGN.md](../docs/DESIGN.md)). In one terminal:
 
 ```sh
-uv run python -m heads_down.sim_bridge                # serves 127.0.0.1:8765, starts idle
+uv run python -m heads_down.sim_bridge                # serves 127.0.0.1:8766, starts idle
 uv run python -m heads_down.sim_bridge --mode focus   # or start in any Mode
 ```
 
@@ -99,3 +99,20 @@ accept a Command and a Finished message.
 - The agenda renders at most five entries; the now-playing page is still sample data.
 - Fonts come from Google Fonts at build time: Roboto Condensed for text,
   Material Icons for glyphs.
+
+## Using the real Bridge with the simulator
+
+Until the board arrives, the simulator can stand in for it. The fake broker speaks MQTT (over TLS,
+with a throwaway CA in `~/.config/heads-down/sim/`) to the real Bridge and HTTP to the simulator.
+Run it **instead of** the fake Bridge, each command in its own terminal:
+
+```sh
+hatch run sim-broker                                         # prints the [mqtt] settings to use
+uv run heads-down --config ~/.config/heads-down/sim.toml # the real Bridge
+hatch run sim
+```
+
+`sim.toml` is a copy of your Bridge config with the printed `[mqtt]` table. The Bridge reads
+`mqtt-password` from the keychain; the fake broker accepts any value, so keep an existing one and
+otherwise run `keyring set heads-down mqtt-password`. The Bridge works on your real vault and
+TaskNotes, so taps in the simulator start and pause real Pomodoros.

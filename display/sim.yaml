@@ -47,7 +47,7 @@ packages:
   ui: !include ui.yaml
 
 substitutions:
-  bridge_url: http://127.0.0.1:8765
+  bridge_url: http://127.0.0.1:8766
 
 globals:
   - { id: last_state, type: std::string, initial_value: '""' }
