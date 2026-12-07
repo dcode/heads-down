@@ -72,7 +72,7 @@ uses MQTT, so the simulator uses the closest workable alternative: `http_request
 compile and run on `host`. `ui.yaml` is transport-agnostic. It hands every State JSON document to
 the script `apply_state` and sends every Command through a script `transmit_command` that the
 including config defines. `sim.yaml` polls `GET /state` every 500 ms and posts to `POST /command`
-on a fake Bridge (`heads-down-sim-bridge`, `src/heads_down/sim_bridge.py`), carrying the
+on a fake Bridge (`python -m heads_down.sim_bridge`, `src/heads_down/sim_bridge.py`), carrying the
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
 the simulator through a small MQTT-to-HTTP relay; none exists yet.
 

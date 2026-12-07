@@ -16,8 +16,6 @@ dependencies = [
 
 [project.scripts]
 heads-down = "heads_down.cli:main"
-heads-down-sim = "heads_down.sim:main"
-heads-down-sim-bridge = "heads_down.sim_bridge:main"
 
 [dependency-groups]
 dev = [
@@ -38,6 +36,12 @@ path = "src/heads_down/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/heads_down"]
+# The display simulator is a development tool: run it from a checkout with
+# `python -m heads_down.sim`. It is not shipped or installed as a command.
+exclude = ["src/heads_down/sim.py", "src/heads_down/sim_bridge.py"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["src/heads_down/sim.py", "src/heads_down/sim_bridge.py"]
 
 # Default environment: `hatch run <script>` and `hatch shell`.
 [tool.hatch.envs.default]
@@ -46,6 +50,8 @@ dependency-groups = ["dev"]
 
 [tool.hatch.envs.default.scripts]
 types = "ty check {args}"
+sim = "python -m heads_down.sim {args}"
+sim-bridge = "python -m heads_down.sim_bridge {args}"
 hooks = "pre-commit run --all-files {args}"
 check = [
     "hooks",

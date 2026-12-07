@@ -7,7 +7,7 @@ board and in a desktop simulator.
 | File | What it is |
 | --- | --- |
 | `ui.yaml` | All LVGL pages, fonts, colours and UI logic. Hardware-agnostic. |
-| `esphome-overrides.txt` | Intel-Mac dependency pins that `heads-down-sim` passes to `uvx --overrides`. |
+| `esphome-overrides.txt` | Intel-Mac dependency pins that `python -m heads_down.sim` passes to `uvx --overrides`. |
 | `sim.yaml` | Desktop simulator: `host` platform with an SDL window and mouse-as-touch. |
 | `device.yaml` | The real board (not written yet). |
 
@@ -18,10 +18,10 @@ Needs SDL2 (`brew install sdl2`, or `sdl2-compat`) and the Xcode command-line to
 From anywhere in the repo:
 
 ```sh
-uv run heads-down-sim                  # build and open the simulator
-uv run heads-down-sim --compile-only   # build only
-uv run heads-down-sim --clean          # clear ESPHome's build cache first
-uv run heads-down-sim -- --no-logs     # anything after -- goes to esphome
+uv run python -m heads_down.sim                  # build and open the simulator
+uv run python -m heads_down.sim --compile-only   # build only
+uv run python -m heads_down.sim --clean          # clear ESPHome's build cache first
+uv run python -m heads_down.sim -- --no-logs     # anything after -- goes to esphome
 ```
 
 The command runs a pinned ESPHome (`2026.11.2`) through `uvx` in its own
@@ -56,11 +56,11 @@ local HTTP instead, carrying the contract's State and Command JSON unchanged (se
 [DESIGN.md](../docs/DESIGN.md)). In one terminal:
 
 ```sh
-uv run heads-down-sim-bridge                # serves 127.0.0.1:8765, starts idle
-uv run heads-down-sim-bridge --mode focus   # or start in any Mode
+uv run python -m heads_down.sim_bridge                # serves 127.0.0.1:8765, starts idle
+uv run python -m heads_down.sim_bridge --mode focus   # or start in any Mode
 ```
 
-Then run `uv run heads-down-sim` in another. Type `mode meeting-soon` (any Mode name) in the
+Then run `uv run python -m heads_down.sim` in another. Type `mode meeting-soon` (any Mode name) in the
 bridge terminal to force a Mode. Taps send Commands to the bridge, which moves through the Modes
 like the real one: tap a task to start a Pomodoro, then Pause, Resume; a Pomodoro runs into a Break
 and then idle. Each Command it receives is printed.

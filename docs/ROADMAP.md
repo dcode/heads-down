@@ -22,7 +22,7 @@ Last updated: 2026-12-06
 - [x] Project: uv, hatch, ruff, ty, rumdl, taplo, pre-commit, pytest with branch coverage,
       CI on Linux and macOS, tag releases, Dependabot
 - [x] Display UI: all eight LVGL pages at 1024 × 600 with sample data
-- [x] Desktop simulator and the `heads-down-sim` launcher
+- [x] Desktop simulator and the `python -m heads_down.sim` launcher
 - [x] Glossary, ADRs 0001–0003 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)

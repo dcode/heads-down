@@ -4,7 +4,7 @@ The Bridge may run on hosts where installing native binaries or compiled extensi
 so its runtime dependencies stay minimal: prefer the standard library, and choose a pure-Python
 package over one with compiled extensions when both exist. Tooling that isn't needed at runtime,
 such as ESPHome for the display simulator, runs through `uvx` in its own environment
-(`heads-down-sim`) and is never a project dependency.
+(`python -m heads_down.sim`) and is never a project dependency.
 
 ## Consequences
 

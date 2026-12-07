@@ -423,3 +423,7 @@ def main(argv: Sequence[str] | None = None, *, runner: Runner = run) -> int:
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     return 0
+
+
+if __name__ == "__main__":  # pragma: no cover - module entry point
+    sys.exit(main())
