@@ -30,7 +30,8 @@ class FakeClock:
             deadline, future = due[0]
             self._sleepers.remove(due[0])
             self._now = deadline
-            future.set_result(None)
+            if not future.done():  # a sleeper cancelled with its task (an app that quit)
+                future.set_result(None)
             await asyncio.sleep(0)
         self._now = target
         await asyncio.sleep(0)

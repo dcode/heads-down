@@ -42,6 +42,14 @@ a banner. After losing the broker, including after the computer sleeps, the app 
 itself every 5 seconds. A countdown that ran out while it was away is not shown again until the
 Bridge sends a fresh State.
 
+A Pomodoro or Break that runs out while the Link isn't live is reported to the Bridge as soon as
+the app reaches the broker again, with the time it really started (kept across a pause and
+resume), so the time is recorded. The countdown in progress and any report not yet sent are kept
+in `desk-countdown.json` beside the settings file (by default
+`~/.config/heads-down/desk-countdown.json`), so quitting and reopening the app loses neither: a
+countdown still running carries on, and one that ended while the app was closed is reported and
+not shown at 0:00. Deleting the file while a report is waiting loses that report.
+
 ## Setup
 
 `uv sync` at the repository root installs it with the dev tools. Settings live in

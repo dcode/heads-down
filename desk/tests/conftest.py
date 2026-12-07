@@ -9,16 +9,15 @@ from collections.abc import AsyncIterator, Iterator
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import FlakyConnection, settle, simulate
+from desk_harness import DESK_ID, FlakyConnection, open_app
 from harness import FakeClock, FakeMqttClient, InMemoryBroker
 
 from heads_down_desk.app import DeskApp
-from heads_down_desk.ui import install
 
 if TYPE_CHECKING:
-    from nicegui.testing.user import User
+    from pathlib import Path
 
-DESK_ID = "desk-under-test"
+    from nicegui.testing.user import User
 
 
 @pytest.fixture
@@ -56,14 +55,18 @@ def connection(broker: InMemoryBroker) -> FlakyConnection:
 
 
 @pytest.fixture
-def desk(connection: FlakyConnection, clock: FakeClock) -> DeskApp:
-    return DeskApp(connection, clock)
+def saved(tmp_path: Path) -> Path:
+    """Where the app keeps its countdown and unsent Finished messages between runs."""
+    return tmp_path / "desk-countdown.json"
+
+
+@pytest.fixture
+def desk(connection: FlakyConnection, clock: FakeClock, saved: Path) -> DeskApp:
+    return DeskApp(connection, clock, saved=saved)
 
 
 @pytest.fixture
 async def user(desk: DeskApp) -> AsyncIterator[User]:
     """The simulated user, with the app open and connected to the in-memory broker."""
-    async with simulate(lambda: install(desk)) as simulated:
-        await simulated.open("/")
-        await settle()
+    async with open_app(desk) as simulated:
         yield simulated

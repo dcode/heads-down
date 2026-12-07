@@ -17,9 +17,11 @@ from nicegui.testing.user import User
 from heads_down.contract import (
     BRIDGE_TOPIC,
     COMMAND_TOPIC,
+    FINISHED_TOPIC,
     HEARTBEAT_TOPIC,
     STATE_TOPIC,
     Command,
+    Finished,
     Mode,
     State,
     TaskRef,
@@ -27,12 +29,19 @@ from heads_down.contract import (
     TimerKind,
     TimerStatus,
     parse_command,
+    parse_finished,
 )
+from heads_down_desk.ui import install
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from harness import FakeClock, FakeMqttClient, InMemoryBroker
+
+    from heads_down_desk.app import DeskApp
+
+DESK_ID = "desk-under-test"
+"""The app's MQTT client id in tests."""
 
 _LOST = Message("<connection lost>", b"")
 
@@ -84,6 +93,10 @@ class FlakyConnection:
                 raise MqttError(msg)
             yield message
 
+    async def vanish(self) -> None:
+        """Lose the connection without the client noticing yet, as before a keepalive runs out."""
+        await self._client.drop()
+
     async def lose(self) -> None:
         """Lose the connection, as a network change or sleep does."""
         await self._client.drop()
@@ -111,6 +124,15 @@ async def simulate(setup: Callable[[], Callable[[], None]]) -> AsyncGenerator[Us
                 yield User(client)
         finally:
             os.environ.pop("NICEGUI_USER_SIMULATION", None)
+
+
+@asynccontextmanager
+async def open_app(desk: DeskApp) -> AsyncGenerator[User]:
+    """Start `desk` in NiceGUI with the simulated user on its page; leaving quits the app."""
+    async with simulate(lambda: install(desk)) as user:
+        await user.open("/")
+        await settle()
+        yield user
 
 
 async def settle() -> None:
@@ -170,3 +192,12 @@ def focus(
 def commands(broker: InMemoryBroker) -> list[Command]:
     """Every Command published so far, oldest first."""
     return [parse_command(m.payload) for m in broker.published if m.topic == COMMAND_TOPIC.name]
+
+
+def finished(broker: InMemoryBroker) -> list[Finished]:
+    """Every Finished message published so far, oldest first."""
+    return [
+        parse_finished(m.payload)
+        for m in broker.published
+        if m.topic == FINISHED_TOPIC.name and m.qos == FINISHED_TOPIC.qos and not m.retain
+    ]

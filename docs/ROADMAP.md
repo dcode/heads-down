@@ -10,10 +10,11 @@ Last updated: 2026-12-07
 - **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
-  runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus, Break, meeting-soon, after-meeting and idle Pages and judges the Link so far, in a
-  window that scales and can stay on top. Nothing has run against a real TaskNotes, broker or
-  board yet: see "Confirm against the real thing". The design is in
+  runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the focus,
+  Break, meeting-soon, after-meeting and idle Pages, judges the Link and reports offline
+  Pomodoros across a restart, in a window that scales and can stay on top. Nothing has run
+  against a real TaskNotes, broker or board yet: see "Confirm against the real thing". The
+  design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
@@ -69,6 +70,11 @@ Last updated: 2026-12-07
       banner, and reconnecting after a lost broker or sleep. A State is a sign of life as of its
       `sent_at`, so the retained State resent on reconnect never shows a dead Bridge as live. The
       display rules only the board's UI stated are now in CONTRACT.md ("Display rules")
+- [x] Desktop app offline Finished messages (#24, part of #17): a countdown that runs out while
+      the Link is not live is reported once, with its real start kept across a pause and resume,
+      as soon as the broker is reachable. The countdown in progress and unsent messages are kept
+      in `desk-countdown.json` beside `desk.toml`, so a restart loses neither and an expired
+      countdown is not shown at 0:00 after it
 
 ## Confirm against the real thing
 
@@ -106,6 +112,10 @@ environment. Give the exact command to run, and tick each one when it is checked
       clears within about 20 s (keepalive, then the 5 s retry) without touching the app. Also stop
       the Bridge with `kill -9` and check that "Bridge not responding" then "Bridge offline" show
       while a running Pomodoro keeps counting.
+- [ ] The desktop app reports a Pomodoro that ends while the Bridge is down: with the fake broker,
+      start a short Pomodoro from the real Bridge, stop the Bridge, quit the app, wait for the
+      Pomodoro to end, start the app again (a clock, not 0:00), then start the Bridge and check
+      that the Task note gets one `heads-down:` time entry.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
@@ -123,8 +133,7 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Desktop app (#17): Link and disconnected behavior (#23), offline Finished messages that
-   survive a restart (#24) and docs (#27).
+1. Desktop app (#17): docs (#27).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
