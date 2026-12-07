@@ -65,12 +65,12 @@ class AioMqttClient:
             )
 
 
-def build_client(config: MqttConfig, will: Will) -> AioMqttClient:
-    """Build a TLS client with a persistent session and the given last will.
+def build_client(config: MqttConfig, will: Will | None = None) -> AioMqttClient:
+    """Build a TLS client with a persistent session and, optionally, a last will.
 
     Args:
         config: Broker settings; `ca_file` is the only trust anchor.
-        will: The message the broker publishes if the connection is lost.
+        will: The message the broker publishes if the connection is lost; a display has none.
 
     Returns:
         An unconnected client.
@@ -86,6 +86,8 @@ def build_client(config: MqttConfig, will: Will) -> AioMqttClient:
             keepalive=config.keepalive_s,
             clean_session=False,
             tls_context=context,
-            will=aiomqtt.Will(will.topic, will.payload, qos=will.qos, retain=will.retain),
+            will=None
+            if will is None
+            else aiomqtt.Will(will.topic, will.payload, qos=will.qos, retain=will.retain),
         )
     )

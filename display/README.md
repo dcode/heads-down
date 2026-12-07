@@ -118,4 +118,5 @@ otherwise run `keyring set heads-down mqtt-password`. The Bridge works on your r
 TaskNotes, so taps in the simulator start and pause real Pomodoros.
 
 Other MQTT clients can connect to the same port alongside the Bridge, such as a second display
-with its own client id, using the same CA file and any user name and password.
+with its own client id, using the same CA file and any user name and password. The desktop app is
+one; [desk/README.md](../desk/README.md) has the commands to run it next to the real Bridge.

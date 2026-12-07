@@ -1,0 +1,45 @@
+# heads-down desk
+
+The heads-down display as a native desktop window: a second display that speaks the Bridge
+contract over MQTT, under its own client id, beside the board or on its own. It is a separate
+package in this repository's uv workspace, so the Bridge's dependencies stay lean
+([ADR 0004](../docs/adr/0004-nicegui-desktop-app-as-a-separate-package.md)).
+
+So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume.
+Other Modes show their name on a placeholder Page, and the window does not yet scale or stay on
+top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+
+## Setup
+
+`uv sync` at the repository root installs it with the dev tools. Settings live in
+`~/.config/heads-down/desk.toml` (or `$XDG_CONFIG_HOME/heads-down/desk.toml`), outside the
+repository; copy [desk.example.toml](desk.example.toml). The password is read from the keychain:
+
+```sh
+uv run keyring set heads-down desk-mqtt-password
+uv run heads-down-desk                    # or: --config path/to/desk.toml
+```
+
+A missing setting or keychain entry stops it with a message naming it, and exit code 2. The
+window's page is served by a local web server bound to `127.0.0.1` on a free port.
+
+## Against the fake broker and the real Bridge
+
+No broker install is needed. Run each command in its own terminal:
+
+```sh
+hatch run sim-broker                                       # prints the [mqtt] settings to use
+uv run heads-down --config ~/.config/heads-down/sim.toml   # the real Bridge
+uv run heads-down-desk --config ~/.config/heads-down/desk-sim.toml
+```
+
+`sim.toml` is set up as in [display/README.md](../display/README.md). `desk-sim.toml` holds just
+the printed `[mqtt]` table, with `username = "desk"`. The fake broker accepts any password, but
+the app still reads `desk-mqtt-password` from the keychain, so set it to anything once. The
+ESPHome simulator (`hatch run sim`) can run at the same time as a third display.
+
+## Tests
+
+The tests in `desk/tests` run with the rest of the suite (`uv run pytest` at the root) and drive
+the app from outside: State goes in through the in-memory broker in `tests/harness`, time moves on
+its fake clock, and NiceGUI's simulated user checks what is on screen. No window or browser opens.

@@ -42,6 +42,7 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
+      # The dev group installs the desktop app too, so its tests in desk/tests run here.
       - name: Run tests with coverage (fails below the threshold in pyproject.toml)
         run: uv run pytest
 
@@ -60,6 +61,19 @@ jobs:
           uv venv --python 3.14 /tmp/wheel-check
           uv pip install --python /tmp/wheel-check dist/*.whl
           /tmp/wheel-check/bin/python -c "import heads_down; print(heads_down.__version__)"
+      - name: Check that the Bridge alone does not install the desktop app's dependencies
+        run: |
+          if /tmp/wheel-check/bin/python -c "import nicegui" 2>/dev/null; then
+            echo "::error::the Bridge wheel pulled in NiceGUI"
+            exit 1
+          fi
+      # The desktop app runs from a checkout and is not released; this only checks it installs.
+      - name: Build the desktop app and install it beside the Bridge
+        run: |
+          uv build --package heads-down-desk --out-dir /tmp/desk-dist
+          uv venv --python 3.14 /tmp/desk-check
+          uv pip install --python /tmp/desk-check dist/*.whl /tmp/desk-dist/*.whl
+          /tmp/desk-check/bin/python -c "import heads_down_desk.ui; print(heads_down_desk.__version__)"
       - uses: actions/upload-artifact@v7
         with:
           name: dist

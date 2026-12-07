@@ -146,7 +146,9 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
 ### Dependencies
 
 Bridge runtime dependencies stay minimal and pure Python, with `ruamel.yaml` as the one accepted
-exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). Added so far:
+exception ([ADR 0001](adr/0001-keep-bridge-dependencies-lean.md)). The desktop app's
+dependencies (`nicegui[native]`) belong to its own package and never reach the Bridge
+([ADR 0004](adr/0004-nicegui-desktop-app-as-a-separate-package.md)). Added to the Bridge so far:
 
 - **`aiomqtt`** (with `paho-mqtt` under it) is the MQTT client. Both are pure Python, and aiomqtt
   gives an async API that fits the Bridge's event loop. TLS uses an explicit CA file through
@@ -199,6 +201,33 @@ the raw body against a per-run random secret that the Bridge registers with Task
 earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
 for a missing or wrong signature.
 
+### Desktop app
+
+A second display in a native window (spec #17), in `desk/` as the workspace package
+`heads-down-desk`, built with NiceGUI in native mode
+([ADR 0004](adr/0004-nicegui-desktop-app-as-a-separate-package.md)). It uses the Bridge contract
+unchanged and depends on the Bridge package, never the other way round.
+
+- **Settings.** `desk.toml` beside the Bridge's config holds an `[mqtt]` table of the Bridge's
+  shape, read by the Bridge's own `load_mqtt`, so errors name the setting the same way. The app
+  has its own client id (`heads-down-desk`, a persistent session distinct from the Bridge's and
+  the board's) and its own keychain entry, `desk-mqtt-password`, because a broker may give each
+  client its own user. The MQTT client is the Bridge's `build_client` with no last will, since the
+  contract gives displays none.
+- **Shape.** `DeskApp` (`app.py`) owns the MQTT client and the clock, both injected. It feeds each
+  State to `Display` (`display.py`), the display rules in plain Python, which turns the last State
+  and the time into a `Screen` value: which `Page` is up and what it shows. `DeskApp` re-derives
+  the Screen every second on the injected clock, so countdowns run locally from `ends_at`, and
+  tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
+  has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
+  A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
+- **Commands** are built with the injected clock's `sent_at` and published with the contract's
+  QoS and retain rules. For now the app sends them whenever it is connected; disabling them unless
+  the Link is live comes with the Link rules (#23).
+- **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
+  `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
+  checked by hand.
+
 ## Testing Decisions
 
 - Automated tests run against in-process fakes. Nothing in the suite contacts a real service.
@@ -206,6 +235,9 @@ for a missing or wrong signature.
   persistent sessions), a fake clock, a fake TaskNotes API with stubbed responses, a signed webhook
   sender and a temporary vault. Bridge tests publish and receive messages through it and assert on
   what comes out, never on internals.
+- The desktop app's seam is "MQTT in, screen out": State goes in through the same in-memory
+  broker, time moves on the fake clock, and NiceGUI's simulated user (no browser or window)
+  asserts on what is visible and clickable, while Commands are read back from the broker.
 - Branch coverage is held at 100%; a line that cannot be tested is excluded with `# pragma: no
   cover` and a reason.
 - What can only be verified by hand is listed in ROADMAP.md under "Confirm against the real thing",

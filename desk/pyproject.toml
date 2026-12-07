@@ -1,0 +1,28 @@
+[project]
+name = "heads-down-desk"
+dynamic = ["version"]
+description = "The heads-down display as a native desktop window."
+readme = "README.md"
+authors = [{ name = "Derek Ditch", email = "dcode@users.noreply.github.com" }]
+license = "AGPL-3.0-only"
+requires-python = ">=3.14"
+dependencies = [
+    "heads-down",
+    "nicegui[native]>=4.1",
+]
+
+[project.scripts]
+heads-down-desk = "heads_down_desk.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/heads_down_desk/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/heads_down_desk"]
+
+[tool.uv.sources]
+heads-down = { workspace = true }

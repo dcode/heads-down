@@ -1,0 +1,90 @@
+"""Helpers for driving the desktop app: MQTT in, screen out."""
+
+import asyncio
+import os
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+import httpx2
+from nicegui import core, ui
+from nicegui.testing.general import nicegui_reset_globals, prepare_simulation
+from nicegui.testing.user import User
+
+from heads_down.contract import (
+    COMMAND_TOPIC,
+    STATE_TOPIC,
+    Command,
+    Mode,
+    State,
+    TaskRef,
+    Timer,
+    TimerKind,
+    TimerStatus,
+    parse_command,
+)
+
+if TYPE_CHECKING:
+    from harness import FakeClock, FakeMqttClient, InMemoryBroker
+
+
+@asynccontextmanager
+async def simulate(setup: Callable[[], Callable[[], None]]) -> AsyncGenerator[User]:
+    """Run the app like `ui.run` would, with `setup` registering it before NiceGUI starts.
+
+    NiceGUI's own `user_simulation` resets the app before calling `ui.run`, which drops startup
+    handlers registered earlier, so this mirrors it with a hook in between.
+    """
+    with nicegui_reset_globals():
+        os.environ["NICEGUI_USER_SIMULATION"] = "true"
+        try:
+            prepare_simulation()
+            ui.run(setup(), storage_secret="simulated secret")  # noqa: S106 - a test value
+            async with (
+                core.app.router.lifespan_context(core.app),
+                httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(core.app), base_url="http://test"
+                ) as client,
+            ):
+                yield User(client)
+        finally:
+            os.environ.pop("NICEGUI_USER_SIMULATION", None)
+
+
+async def settle() -> None:
+    """Let the app's tasks handle what has been delivered."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def publish_state(bridge: FakeMqttClient, state: State) -> None:
+    """Publish a State the way the Bridge does, then let the app take it in."""
+    await bridge.publish(STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=True)
+    await settle()
+
+
+def focus(
+    clock: FakeClock,
+    *,
+    left_s: int = 1500,
+    paused: bool = False,
+    title: str = "Write the report",
+) -> State:
+    """A focus State for a Pomodoro with `left_s` to go."""
+    timer = (
+        Timer(TimerKind.POMODORO, TimerStatus.PAUSED, 1500, remaining_s=left_s)
+        if paused
+        else Timer(
+            TimerKind.POMODORO,
+            TimerStatus.RUNNING,
+            1500,
+            ends_at=clock.now() + timedelta(seconds=left_s),
+        )
+    )
+    return State(Mode.FOCUS, clock.now(), timer=timer, task=TaskRef("tasks/report.md", title))
+
+
+def commands(broker: InMemoryBroker) -> list[Command]:
+    """Every Command published so far, oldest first."""
+    return [parse_command(m.payload) for m in broker.published if m.topic == COMMAND_TOPIC.name]

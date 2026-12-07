@@ -19,6 +19,7 @@ heads-down = "heads_down.cli:main"
 
 [dependency-groups]
 dev = [
+    "heads-down-desk",
     "pre-commit>=4.7",
     "pytest>=9.0",
     "pytest-asyncio>=1.4",
@@ -29,6 +30,13 @@ dev = [
 docs = [
     "zensical>=0.1.5",
 ]
+
+# The desktop display app is a separate package, so the Bridge's dependencies stay lean.
+[tool.uv.workspace]
+members = ["desk"]
+
+[tool.uv.sources]
+heads-down-desk = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -92,11 +100,13 @@ dependencies = ["ruff>=0.17"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
+testpaths = ["tests", "desk/tests"]
+# The desktop app's tests share the Bridge harness in tests/harness.
+pythonpath = ["tests"]
 addopts = ["--cov", "--cov-report=term-missing:skip-covered"]
 
 [tool.coverage.run]
-source = ["heads_down"]
+source = ["heads_down", "heads_down_desk"]
 branch = true
 
 [tool.coverage.report]
@@ -106,6 +116,7 @@ exclude_also = ["if TYPE_CHECKING:"]
 
 [tool.ruff]
 line-length = 100
+src = ["src", "desk/src"]
 target-version = "py314"
 
 [tool.ruff.lint]
@@ -124,7 +135,7 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert by design (S101) and need neither docstrings nor return annotations.
-"tests/**" = [
+"**/tests/**" = [
     "S101",
     "D",
     "ANN",
@@ -140,9 +151,11 @@ convention = "google"
 
 [tool.ty.environment]
 python-version = "3.14"
+# The desktop app's tests import the Bridge harness, as pytest's `pythonpath` allows.
+extra-paths = ["tests"]
 
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["src", "tests", "desk/src", "desk/tests"]
 
 [tool.ty.terminal]
 error-on-warning = true
