@@ -3,7 +3,7 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Where things stand
 
@@ -39,6 +39,8 @@ Last updated: 2026-12-06
       simulate outages
 - [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
       the display's Skip break button is wired, so #13's follow-up on it is done
+- [x] An offline Pomodoro reported by two displays is recorded once: an overlapping `heads-down:`
+      entry on the Task note covers the interval (#19)
 
 ## Confirm against the real thing
 

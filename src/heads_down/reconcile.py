@@ -2,8 +2,9 @@
 
 TaskNotes has no endpoint that completes a Pomodoro, so the Bridge cannot create a Session. It
 appends a time entry to the Task note's frontmatter instead (`timeEntries`, the list TaskNotes
-itself reads for tracked time). The entry carries a `heads-down:` description and the exact start
-time, so finding it again is how a repeated message is recognized and nothing is written twice.
+itself reads for tracked time). The entry carries a `heads-down:` description; any such entry that
+overlaps the interval covers it, so a repeated message, or the same Pomodoro reported by a second
+display with a slightly different start time, is recognized and nothing is written twice.
 The frontmatter is edited with a round-trip YAML parse, so formatting, comments and the note body
 are left as they were.
 """
@@ -166,8 +167,15 @@ class Reconciler:
 
     @staticmethod
     def _marked(entry: object, interval: _Interval) -> bool:
-        return (
-            isinstance(entry, dict)
-            and entry.get("description") == ENTRY_MARKER
-            and _parse(entry.get("startTime")) == interval.start
-        )
+        """Tell whether `entry` is one the Bridge wrote that overlaps `interval`.
+
+        Two displays can report one Pomodoro with start times a little apart, so an overlapping
+        entry of ours on the same Task note covers the interval, not only one with the same start.
+        """
+        if not isinstance(entry, dict) or entry.get("description") != ENTRY_MARKER:
+            return False
+        start = _parse(entry.get("startTime"))
+        end = _parse(entry.get("endTime"))
+        if start is None or end is None:
+            return False
+        return start < interval.end and interval.start < end

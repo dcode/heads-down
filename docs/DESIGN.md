@@ -110,11 +110,15 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   entry `{startTime, endTime, description}` (UTC, millisecond ISO) to the Task note's
   `timeEntries` frontmatter, the list TaskNotes reads for tracked time. A round-trip YAML edit
   (`ruamel.yaml`) keeps formatting, comments and the body, and the file is replaced atomically.
-  The entry's description starts with `heads-down:` and its start time is exact, so an entry
-  already present is found and not written again: duplicates are impossible across redelivery
-  and Bridge restarts. If TaskNotes cannot be asked, the interval is kept and retried on each
-  poll (kept in memory only; a crash before it settles loses it). Breaks, and notes that are
-  missing, outside the vault or without a frontmatter mapping, are logged and dropped.
+  The entry's description starts with `heads-down:`, and any such entry on the note that overlaps
+  the interval counts as covering it, so nothing is written twice: not on redelivery, not across
+  Bridge restarts, and not when two displays report one Pomodoro with start times a little apart
+  (each display remembers the start from the first State it saw). Matching the exact start alone
+  would record that Pomodoro twice. Entries written by hand or by TaskNotes do not count: only the
+  Session check speaks for TaskNotes, and a hand-written entry may track other work.
+  If TaskNotes cannot be asked, the interval is kept and retried on each poll (kept in memory
+  only; a crash before it settles loses it). Breaks, and notes that are missing, outside the
+  vault or without a frontmatter mapping, are logged and dropped.
 - **Break** starts when a signed `pomodoro.completed` webhook arrives. The Bridge counts the Break
   down itself (`break_minutes`, default 5) unless TaskNotes reports a break session, whose time left
   it adopts. The Break ends when it runs out or a Pomodoro starts, and the next Task shown is the
