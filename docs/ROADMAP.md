@@ -75,6 +75,10 @@ Last updated: 2026-12-07
       as soon as the broker is reachable. The countdown in progress and unsent messages are kept
       in `desk-countdown.json` beside `desk.toml`, so a restart loses neither and an expired
       countdown is not shown at 0:00 after it
+- [x] Desktop app fixes found while taking screenshots (part of #27): `heads-down-desk` stopped
+      at start because the aiomqtt client was built before any event loop (now built on first
+      use, in NiceGUI's loop), and every button had the theme's blue text instead of the board's
+      colors
 
 ## Confirm against the real thing
 
@@ -91,7 +95,8 @@ environment. Give the exact command to run, and tick each one when it is checked
       real Bridge running (see `desk/README.md`), `uv run heads-down-desk --config
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
       from the window. Checked so far only headless: the page served on loopback, and the app's
-      MQTT client against the fake broker over TLS.
+      MQTT client against the fake broker over TLS. Until #27 the command failed at start (no
+      event loop for aiomqtt), so the native window has not yet opened through `heads-down-desk`.
 - [ ] The desktop app's idle Pages look like the board's (compare with
       `docs/site/assets/screenshots/idle-*.png`): with the fake Bridge over MQTT, `mode idle`, then
       check the agenda's slot positions and now line, click a Task, and move between the Pages

@@ -15,9 +15,9 @@ from heads_down_desk.config import default_config_path, load_desk_config
 from heads_down_desk.window import DeskWindow, window_args
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import AsyncIterator, Callable, Sequence
 
-    from heads_down.bridge import MqttClient
+    from heads_down.bridge import Incoming, MqttClient
     from heads_down.config import MqttConfig, SecretsProvider
 
     type Start = Callable[[DeskApp, DeskWindow, dict[str, Any]], None]
@@ -35,6 +35,47 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind((LOOPBACK, 0))
         return probe.getsockname()[1]
+
+
+class LazyClient:
+    """An MQTT client that is built when first used, inside the running event loop.
+
+    `aiomqtt.Client` binds itself to the running event loop when it is created, and there is
+    none until NiceGUI starts. Every use happens in the app's tasks, so building on first use
+    builds it in NiceGUI's loop.
+    """
+
+    def __init__(self, build: Callable[[], MqttClient]) -> None:
+        """Remember how to build the client, without building it yet."""
+        self._build = build
+        self._client: MqttClient | None = None
+
+    def _get(self) -> MqttClient:
+        if self._client is None:
+            self._client = self._build()
+        return self._client
+
+    async def connect(self) -> None:
+        """Connect to the broker."""
+        await self._get().connect()
+
+    async def disconnect(self) -> None:
+        """Disconnect cleanly."""
+        await self._get().disconnect()
+
+    async def subscribe(self, topic_filter: str, qos: int = 0) -> None:
+        """Subscribe to a topic filter."""
+        await self._get().subscribe(topic_filter, qos)
+
+    async def publish(
+        self, topic: str, payload: str, qos: int = 0, *, retain: bool = False
+    ) -> None:
+        """Publish a message."""
+        await self._get().publish(topic, payload, qos, retain=retain)
+
+    def messages(self) -> AsyncIterator[Incoming]:
+        """Yield each message received on the subscriptions, until the client disconnects."""
+        return self._get().messages()
 
 
 def window_options(port: int, window: DeskWindow) -> dict[str, Any]:
@@ -86,7 +127,8 @@ def main(
     Args:
         argv: Command-line arguments; defaults to `sys.argv[1:]`.
         secrets: Where secrets come from; defaults to the keychain.
-        make_client: Builds the MQTT client from the broker settings.
+        make_client: Builds the MQTT client from the broker settings; called on first use,
+            inside the running event loop.
         start: Opens the window and runs until it closes.
 
     Returns:
@@ -110,7 +152,7 @@ def main(
     window = DeskWindow(args.config.with_name(WINDOW_FILE))
     start(
         DeskApp(
-            make_client(config.mqtt),
+            LazyClient(lambda: make_client(config.mqtt)),
             SystemClock(),
             saved=args.config.with_name(SAVED_FILE),
         ),

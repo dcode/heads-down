@@ -1,5 +1,7 @@
 """Starting the app: settings, the keychain password and a loopback-only web server."""
 
+import asyncio
+import contextlib
 import socket
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -95,12 +97,13 @@ class Recorder:
         self.calls.append((desk, window, options))
 
 
-def test_main_opens_the_window_on_a_free_loopback_port(tmp_path: Path, ca_file: Path):
+async def test_main_opens_the_window_on_a_free_loopback_port(tmp_path: Path, ca_file: Path):
     start = Recorder()
     built: list[MqttConfig] = []
     broker = InMemoryBroker()
 
     def make_client(config: MqttConfig) -> Any:
+        asyncio.get_running_loop()  # raises outside a running loop, as aiomqtt.Client does
         built.append(config)
         return broker.client(config.client_id, persistent=True)
 
@@ -112,8 +115,14 @@ def test_main_opens_the_window_on_a_free_loopback_port(tmp_path: Path, ca_file: 
     )
 
     assert code == 0
+    [(desk, _, options)] = start.calls
+    assert built == []  # aiomqtt needs the running loop, which only NiceGUI starts
+    running = asyncio.create_task(desk.run())
+    await asyncio.sleep(0.01)
+    running.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await running
     assert [config.client_id for config in built] == ["heads-down-desk"]
-    [(_, _, options)] = start.calls
     assert options["host"] == "127.0.0.1"
     assert options["native"] is True
     assert options["reload"] is False
@@ -165,3 +174,28 @@ def test_main_reports_a_missing_setting_by_name(
     assert code == 2
     assert "heads-down-desk: mqtt.host must be a non-empty string" in capsys.readouterr().err
     assert start.calls == []
+
+
+async def test_the_lazy_client_builds_once_on_first_use_and_passes_everything_on():
+    broker = InMemoryBroker()
+    bridge = broker.client("bridge")
+    await bridge.connect()
+    builds: list[str] = []
+
+    def build() -> Any:
+        builds.append("built")
+        return broker.client("desk", persistent=True)
+
+    client = cli.LazyClient(build)
+    assert builds == []
+
+    await client.connect()
+    await client.subscribe("focus/desk/state", 1)
+    await bridge.publish("focus/desk/state", "{}", 1, retain=True)
+    message = await anext(aiter(client.messages()))
+    await client.publish("focus/desk/command", "{}", 1, retain=False)
+    await client.disconnect()
+
+    assert builds == ["built"]
+    assert message.topic == "focus/desk/state"
+    assert [m.topic for m in broker.published][-1] == "focus/desk/command"

@@ -5,6 +5,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from desk_harness import settle, simulate
+from nicegui import ui
 
 from heads_down_desk.ui import install
 from heads_down_desk.window import DEFAULT_SIZE, MIN_SIZE, DeskWindow, window_args
@@ -172,3 +173,14 @@ def test_a_position_reported_in_fractions_is_remembered_in_whole_pixels(tmp_path
     again = DeskWindow(path)
     assert again.position == (448, 227)
     assert again.size == (1024, 628)
+
+
+async def test_buttons_take_the_boards_colors_not_the_themes(desk: DeskApp, tmp_path: Path):
+    # A Quasar color sets the text color with !important, over each button's own style.
+    async with simulate(lambda: install(desk, DeskWindow(tmp_path / "w.json"))) as user:
+        await user.open("/")
+        assert user.client is not None
+        buttons = [e for e in user.client.elements.values() if isinstance(e, ui.button)]
+
+        assert len(buttons) > 10
+        assert [b.text or b.props.get("icon") for b in buttons if "color" in b.props] == []
