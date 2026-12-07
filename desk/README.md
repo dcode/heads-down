@@ -8,9 +8,19 @@ package in this repository's uv workspace, so the Bridge's dependencies stay lea
 So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume;
 the Break Page with its countdown, the next Task and Skip break when the Bridge allows it; the
 meeting-soon Page with the time to the Meeting, any Pomodoro carried along, "Pause for meeting"
-and "Not now"; and the after-meeting Page, which offers a new Pomodoro on the next Task or goes
-back to the agenda. Other Modes show their name on a placeholder Page, and the window does not
-yet scale or stay on top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+and "Not now"; the after-meeting Page, which offers a new Pomodoro on the next Task or goes
+back to the agenda; and the three idle Pages:
+
+- **Agenda:** today's Meetings (amber) and Time blocks (blue) on a five-hour timeline that starts
+  at the hour of the earliest entry, with a red line at the current time.
+- **Tasks:** up to five of today's Tasks; click one to start a Pomodoro on it.
+- **Now playing:** laid out like the board's, with sample data until real playback is settled.
+
+Move between them with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the Left and Right arrow
+keys. Idle always begins on the agenda, and the Page you pick stays while new States arrive.
+
+Other Modes show their name on a placeholder Page, and the window does not yet scale or stay on
+top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
 
 It judges the Link to the Bridge itself, by the rules in
 [docs/CONTRACT.md](../docs/CONTRACT.md#display-rules). Whenever the Link isn't live a corner
@@ -52,7 +62,7 @@ ESPHome simulator (`hatch run sim`) can run at the same time as a third display.
 
 For UI work with no vault, run the fake Bridge over MQTT instead of the real one
 (`hatch run sim-bridge --mqtt`, see [display/README.md](../display/README.md)) and force a Mode
-with `mode focus` (or `break`, `meeting-soon`, `after-meeting`) at its prompt.
+with `mode focus` (or `idle`, `break`, `meeting-soon`, `after-meeting`) at its prompt.
 
 ## Tests
 

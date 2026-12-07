@@ -7,6 +7,10 @@ Nothing here knows about NiceGUI or MQTT. `Display` keeps what the Bridge last s
 `Display` also judges the Link from the app's broker connection, the Bridge status and the last
 sign of life, and falls back to the disconnected clock when the Link is not live and nothing is
 counting down. The rules are in docs/CONTRACT.md under "Display rules".
+
+Idle has three Pages: the agenda, today's Tasks and now playing, and disconnected two: the
+clock and now playing. Which one is up is the user's choice; it starts on the first each time
+its Mode comes on screen and stays put while States arrive.
 """
 
 import math
@@ -16,6 +20,8 @@ from enum import StrEnum
 
 from heads_down.contract import (
     STALENESS_TIMEOUT_S,
+    AgendaItem,
+    AgendaKind,
     CommandName,
     MeetingRef,
     Mode,
@@ -60,6 +66,55 @@ class Page(StrEnum):
     """The Break-in before a Meeting: the Meeting, time to it and any Pomodoro carried along."""
     AFTER_MEETING = "after-meeting"
     """After a Meeting: a new Pomodoro on the Task on offer, or back to the agenda."""
+    AGENDA = "agenda"
+    """Idle: today's Meetings and Time blocks on a timeline, with a now line."""
+    TASKS = "tasks"
+    """Idle: today's Tasks; choosing one starts a Pomodoro."""
+    NOW_PLAYING = "now-playing"
+    """Idle: what the speakers play (sample data for now)."""
+
+
+IDLE_PAGES = (Page.AGENDA, Page.TASKS, Page.NOW_PLAYING)
+"""The idle Pages in the order the user moves through them."""
+
+OFFLINE_PAGES = (Page.DISCONNECTED, Page.NOW_PLAYING)
+"""The disconnected Pages: the clock, then now playing, which needs no Bridge."""
+
+MODE_PAGES = {Mode.IDLE: IDLE_PAGES, Mode.DISCONNECTED: OFFLINE_PAGES}
+"""The Modes with more than one Page."""
+
+MAX_ROWS = 5
+"""At most this many agenda entries and Tasks are shown, as on the board."""
+
+TIMELINE_TOP = 92
+"""Where the agenda's first hour starts, in canvas pixels."""
+HOUR_PX = 104
+"""Height of one hour on the agenda."""
+TIMELINE_HOURS = 5
+"""How many hours the agenda shows, starting at the hour of its earliest entry."""
+SLOT_LIMIT = 520
+"""An agenda entry starting at or below this line is off the timeline."""
+NOW_LIMIT = 506
+"""The now line is drawn only above this line."""
+
+
+@dataclass(frozen=True, slots=True)
+class Slot:
+    """An agenda entry placed on the timeline.
+
+    Attributes:
+        title: What it is.
+        span: Its start and end, joined by an en dash, then ` · meeting` for a Meeting.
+        meeting: Whether it is a Meeting rather than a Time block.
+        top: Its top edge on the canvas, in pixels.
+        height: Its height in pixels, never shorter than one line.
+    """
+
+    title: str
+    span: str
+    meeting: bool
+    top: int
+    height: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,8 +129,12 @@ class Screen:
         control: The Command the focus Page's button sends (`pause` or `resume`).
         link: The Link; the indicator shows whenever it is not live, and Commands in
             `NEEDS_LIVE` are disabled.
-        clock: Local time as `HH:MM`, for the disconnected Page.
-        date: Local date such as `Monday, Jan 5`, for the disconnected Page.
+        date: Today's local date, as `Monday, Jan 5`.
+        time: The local time, as `HH:MM`.
+        hours: The agenda's hour labels, top to bottom.
+        slots: The agenda entries on the timeline.
+        now_y: Where the agenda's now line goes, or `None` when now is off the timeline.
+        tasks: Today's Tasks, any one of which can be started.
         skip_break: Whether the Break Page offers Skip break.
         meeting: The Meeting's title.
         meeting_time: The Meeting's local start and end, `HH:MM`, joined by an en dash.
@@ -91,8 +150,12 @@ class Screen:
     task: str = ""
     control: CommandName | None = None
     link: Link = Link.LIVE
-    clock: str = ""
     date: str = ""
+    time: str = ""
+    hours: tuple[str, ...] = ()
+    slots: tuple[Slot, ...] = ()
+    now_y: int | None = None
+    tasks: tuple[TaskRef, ...] = ()
     skip_break: bool = False
     meeting: str = ""
     meeting_time: str = ""
@@ -117,6 +180,49 @@ def seconds_left(timer: Timer, now: datetime) -> int:
     if timer.ends_at is None:
         return timer.remaining_s or 0
     return max(0, math.ceil((timer.ends_at - now).total_seconds()))
+
+
+def minute_of_day(text: str) -> int:
+    """Return the minutes since midnight of an `HH:MM` time."""
+    hours, mins = text.split(":")
+    return int(hours) * 60 + int(mins)
+
+
+def timeline_y(minute: int, base_hour: int) -> int:
+    """Return where a minute of the day falls on the agenda that starts at `base_hour`."""
+    return TIMELINE_TOP + (minute - base_hour * 60) * HOUR_PX // 60
+
+
+def place(item: AgendaItem, base_hour: int) -> Slot:
+    """Place an agenda entry on the timeline that starts at `base_hour`."""
+    start, end = minute_of_day(item.start), minute_of_day(item.end)
+    meeting = item.kind is AgendaKind.MEETING
+    return Slot(
+        title=item.title,
+        span=f"{item.start} \u2013 {item.end}" + (" · meeting" if meeting else ""),
+        meeting=meeting,
+        top=timeline_y(start, base_hour),
+        height=max(48, (end - start) * HOUR_PX // 60 - 4),
+    )
+
+
+def agenda_screen(state: State, page: Page, now: datetime) -> Screen:
+    """Return an idle Screen: the agenda timeline and Tasks as of the local time at `now`."""
+    local = now.astimezone()
+    now_minute = local.hour * 60 + local.minute
+    items = [i for i in state.agenda if minute_of_day(i.end) >= minute_of_day(i.start)][:MAX_ROWS]
+    base = min((minute_of_day(i.start) for i in items), default=now_minute) // 60
+    now_y = timeline_y(now_minute, base)
+    return Screen(
+        page,
+        mode=Mode.IDLE.value,
+        date=f"{local:%A, %b} {local.day}",
+        time=f"{local:%H:%M}",
+        hours=tuple(f"{(base + n) % 24:02d}:00" for n in range(TIMELINE_HOURS)),
+        slots=tuple(s for s in (place(i, base) for i in items) if s.top < SLOT_LIMIT),
+        now_y=now_y if now_minute >= base * 60 and now_y < NOW_LIMIT else None,
+        tasks=state.tasks[:MAX_ROWS],
+    )
 
 
 def meeting_time(meeting: MeetingRef) -> str:
@@ -153,6 +259,8 @@ class Display:
         self._broker_up = False
         self._bridge_online = True
         self._heard_at: datetime | None = None
+        self._shown_mode: Mode | None = None
+        self._choice = 0
 
     def link(self, now: datetime) -> Link:
         """Return the Link at `now`."""
@@ -196,6 +304,14 @@ class Display:
         if self.link(now) is not Link.LIVE:
             self._fresh = False
 
+    def turn(self, step: int) -> None:
+        """Move `step` Pages forward (or back, when negative) within the Mode on screen.
+
+        Only idle and disconnected have more than one Page; the move stops at either end.
+        """
+        pages = MODE_PAGES.get(self._shown_mode, (None,))
+        self._choice = max(0, min(len(pages) - 1, self._choice + step))
+
     def screen(self, now: datetime) -> Screen:
         """Return what to show at `now`."""
         self._judge(now)
@@ -212,14 +328,24 @@ class Display:
 
     def _page(self, now: datetime, link: Link) -> Screen:
         state = self._state
-        if state is None or not self._shows_state(state, now, link):
+        shows = state is not None and self._shows_state(state, now, link)
+        mode = state.mode if state is not None and shows else Mode.DISCONNECTED
+        if mode is not self._shown_mode:
+            self._shown_mode = mode
+            self._choice = 0  # a Mode starts on its first Page each time it comes on screen
+        if state is None or mode is Mode.DISCONNECTED:
+            if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
+                return Screen(Page.NOW_PLAYING, mode=Mode.DISCONNECTED.value)
             local = now.astimezone()
             return Screen(
                 Page.DISCONNECTED,
                 mode=Mode.DISCONNECTED.value,
-                clock=f"{local:%H:%M}",
                 date=f"{local:%A, %b} {local.day}",
+                time=f"{local:%H:%M}",
             )
+        return self._mode_screen(state, now, link)
+
+    def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:
         match state:
             case State(mode=Mode.FOCUS, timer=Timer() as timer, task=TaskRef() as task):
                 running = timer.status is TimerStatus.RUNNING
@@ -230,6 +356,8 @@ class Display:
                     task=task.title,
                     control=CommandName.PAUSE if running else CommandName.RESUME,
                 )
+            case State(mode=Mode.IDLE):
+                return agenda_screen(state, IDLE_PAGES[self._choice], now)
             case State(mode=Mode.BREAK, timer=Timer() as timer):
                 return Screen(
                     Page.BREAK,
@@ -258,5 +386,5 @@ class Display:
                     task=task.title if task else "",
                     offer=task.id if task else None,
                 )
-            case _:
+            case _:  # pragma: no cover - every valid State matches a case above
                 return Screen(Page.PLACEHOLDER, mode=state.mode.value)

@@ -232,6 +232,14 @@ unchanged and depends on the Bridge package, never the other way round.
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
   A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
+- **Idle Pages.** Idle has three Pages (agenda, Tasks, now playing). Which one is up is the user's
+  choice and lives in `Display` with the other display rules: idle begins on the agenda each time
+  it is entered, and the chosen Page stays while States arrive, as on the board. The board's
+  swipes become the footer links and the Left and Right arrow keys; the Pages do not wrap. The
+  agenda follows the board's timeline exactly (at most five entries, entries ending before they
+  start skipped, a five-hour window from the earliest entry's hour, or the current hour when
+  empty, 104 px per hour) in the machine's local time zone. Now playing is static sample data,
+  its play button toggling locally, until the board's Music Assistant work settles playback.
 - **Break, meeting-soon and after-meeting** (#22) follow the board's layout with one deliberate
   difference: the Break Page's "UP NEXT" card shows the State's next Task (`task`), as the spec
   asks, where the board shows the next agenda item. The card is hidden when the State has no next
@@ -273,6 +281,13 @@ unchanged and depends on the Bridge package, never the other way round.
   `offline` status has arrived.
 - **No State yet** shows the disconnected Page, as on the board, with the banner reading "Waiting
   for the Bridge" once the Link is live; the skeleton's separate waiting Page is gone.
+- **Page choice follows the Mode on screen**, not the State's Mode: idle and disconnected each
+  start on their first Page (agenda, clock) whenever they come on screen, so the idle agenda
+  returns after a Link loss. Disconnected has a second Page, now playing, as on the board ("Now
+  playing ›" or the arrow keys); its back button is labeled for idle ("‹ Tasks") but goes back to
+  the clock. Task rows, "Yes, start" and Pause/Resume are disabled unless the Link is live, and
+  "Pause for meeting" is hidden; in practice idle and after-meeting give way to the disconnected
+  clock as soon as the Link is not live, since nothing counts down there.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
   checked by hand.

@@ -175,7 +175,7 @@ async def test_keeps_trying_while_the_broker_is_unreachable(
     await settle()
     await publish_state(bridge, State(Mode.IDLE, clock.now()))
 
-    await user.should_see("idle")
+    await user.should_see("Tasks \u203a")
 
 
 async def test_after_sleep_an_old_retained_state_is_not_taken_as_live(
@@ -209,7 +209,7 @@ async def test_after_recovery_an_expired_state_waits_for_a_fresh_one(
     await user.should_see("Waiting for the Bridge")
 
     await publish_state(bridge, State(Mode.IDLE, clock.now()))
-    await user.should_see("idle")
+    await user.should_see("Tasks \u203a")
 
 
 async def test_a_recent_retained_state_after_reconnecting_is_live(

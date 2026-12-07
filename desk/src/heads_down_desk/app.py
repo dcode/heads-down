@@ -76,6 +76,11 @@ class DeskApp:
             group.create_task(self._stay_connected())
             group.create_task(self._tick())
 
+    def turn(self, step: int) -> None:
+        """Move between the idle Pages, `step` Pages forward or back."""
+        self._display.turn(step)
+        self._show()
+
     async def send(self, command: CommandName, task_id: str | None = None) -> None:
         """Publish a Command for the Bridge.
 

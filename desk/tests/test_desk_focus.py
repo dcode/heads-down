@@ -90,13 +90,13 @@ async def test_a_new_state_replaces_the_page(user: User, bridge: FakeMqttClient,
     await user.should_not_see("Pause")
 
 
-async def test_a_mode_without_its_own_page_is_named(
+async def test_a_disconnected_state_from_the_bridge_shows_the_clock(
     user: User, bridge: FakeMqttClient, clock: FakeClock
 ):
     await publish_state(bridge, focus(clock))
-    await publish_state(bridge, State(Mode.IDLE, clock.now()))
+    await publish_state(bridge, State(Mode.DISCONNECTED, clock.now()))
 
-    await user.should_see("idle")
+    await user.should_see("09:00")
     await user.should_not_see(marker="countdown")
 
 
