@@ -388,3 +388,15 @@ Zensical builds `docs/site` and a GitHub Actions workflow publishes it to GitHub
 are kept apart from the contributor and agent records in `docs/`. Screenshots come from
 `scripts/screenshots.py`, which captures the simulator's own window, so they can be regenerated
 after any UI change. CI cannot take them (it needs a macOS window server), so they are committed.
+
+The desktop app's screenshots (`desk-*.png`, #27) are taken differently: the page, not the
+window. The script runs the fake broker, the fake Bridge over MQTT and the real app, with
+`scripts/desk_page.py` serving the app's page on loopback instead of opening pywebview, and a
+headless Chromium (Playwright) at 1024 × 600 captures it. This needs no Screen Recording
+permission and draws nothing on screen, and the canvas is the window's whole content at the
+default size, so nothing is lost. The fake Bridge is driven through its console (`mode`,
+`link`), so every shot comes over MQTT as in real use. Both run in a time zone chosen so local
+time reads 11:40, inside the fake Bridge's sample agenda, so the agenda's now line and the clock
+look the same whenever the shots are taken. The window frame itself (title bar, pin behavior,
+scaling) is still checked by hand. Both scripts are development tools outside the package, the
+type check and coverage, as `scripts/screenshots.py` always was.

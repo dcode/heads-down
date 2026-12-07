@@ -10,15 +10,17 @@ Last updated: 2026-12-07
 - **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
-  runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the focus,
-  Break, meeting-soon, after-meeting and idle Pages, judges the Link and reports offline
-  Pomodoros across a restart, in a window that scales and can stay on top. Nothing has run
+  runs in the desktop simulator against a fake Bridge. The desktop app (#17) is feature-complete
+  and documented: it shows the focus, Break, meeting-soon, after-meeting and idle Pages, judges
+  the Link and reports offline Pomodoros across a restart, in a window that scales and can stay
+  on top. Nothing has run
   against a real TaskNotes, broker or board yet: see "Confirm against the real thing". The
   design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** run the Bridge against a real TaskNotes and broker, then #15 (board config).
+- **Next action:** open the desktop app's native window by hand (see "Confirm against the real
+  thing"), run the Bridge against a real TaskNotes and broker, then #15 (board config).
 
 ## Done
 
@@ -79,6 +81,11 @@ Last updated: 2026-12-07
       at start because the aiomqtt client was built before any event loop (now built on first
       use, in NiceGUI's loop), and every button had the theme's blue text instead of the board's
       colors
+- [x] Desktop app docs and screenshots (#27, part of #17): a "Desktop app" page on the site
+      (install, `desk.toml`, keychain entry, CA file, running against the fake broker or a real
+      one, the window), the app in the architecture diagrams, and `hatch run screenshots desk`,
+      which captures every Page and two Link-not-live screens from the real app over MQTT in a
+      headless browser
 
 ## Confirm against the real thing
 
@@ -94,13 +101,15 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] The desktop app's native window opens and shows the focus Page: with the fake broker and the
       real Bridge running (see `desk/README.md`), `uv run heads-down-desk --config
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
-      from the window. Checked so far only headless: the page served on loopback, and the app's
-      MQTT client against the fake broker over TLS. Until #27 the command failed at start (no
-      event loop for aiomqtt), so the native window has not yet opened through `heads-down-desk`.
+      from the window. Checked so far only headless: the real app (settings, lazily built MQTT
+      client, page) against the fake broker and fake Bridge over TLS, rendered in headless
+      Chromium by `hatch run screenshots desk`. Until #27 the command failed at start (no event
+      loop for aiomqtt), so the native window has not yet opened through `heads-down-desk`.
 - [ ] The desktop app's idle Pages look like the board's (compare with
       `docs/site/assets/screenshots/idle-*.png`): with the fake Bridge over MQTT, `mode idle`, then
       check the agenda's slot positions and now line, click a Task, and move between the Pages
-      with the footer links and the arrow keys. The tests check content, not pixels.
+      with the footer links and the arrow keys. The tests check content, not pixels. The page
+      rendered headless (`desk-idle-*.png`, #27) matches the board's layout; the window is unchecked.
 - [ ] The desktop app's window on an Apple Silicon Mac, by hand (so far driven only by script on an
       Intel Mac, with no screenshot): run `uv run heads-down-desk` as above, then check (1) the
       default window shows the whole 1024 × 600 screen with nothing cut off under the title bar;
@@ -111,7 +120,8 @@ environment. Give the exact command to run, and tick each one when it is checked
       size assumes a 28 px title bar; a different one shows as a sliver of background.
 - [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
       fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
-      meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`.
+      meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`. The
+      page rendered headless (`desk-*.png`, #27) matches; the window is unchecked.
 - [ ] The desktop app reconnects after the Mac sleeps: with the app connected to the fake broker
       and the Bridge running, sleep the Mac for a minute, wake it, and check that the indicator
       clears within about 20 s (keepalive, then the 5 s retry) without touching the app. Also stop
@@ -138,7 +148,7 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Desktop app (#17): docs (#27).
+1. Desktop app (#17): merge `spec/17-desktop-app`, then check the native window by hand.
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
