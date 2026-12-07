@@ -6,10 +6,10 @@ connects to over MQTT, and it hands what the Bridge publishes to the simulator o
 Mode: the real Bridge does.
 
 Other MQTT clients, such as a second display, can connect at the same time: messages are routed
-by topic, retained messages arrive on subscribe, last wills are published and a persistent session
-holds QoS 1 messages while its client is away. It is still a stand-in, not a general broker: it
-accepts any user name and password, serves QoS 2 as QoS 1, never retransmits and listens on the
-loopback interface only.
+by topic, retained messages arrive on subscribe (an empty one clears it), last wills are published
+and a persistent session holds QoS 1 messages while its client is away. It is still a stand-in,
+not a general broker: it accepts any user name and password, serves QoS 2 as QoS 1, never
+retransmits and listens on the loopback interface only.
 
 Usage::
 
@@ -136,9 +136,9 @@ class FakeBroker:
     """A small MQTT broker for a Bridge and its displays, plus the simulator's HTTP requests.
 
     Messages are routed by topic, with ``+`` and ``#`` wildcards. Retained messages are delivered
-    on subscribe, last wills are published when a client drops, and a client that connects with
-    clean session off keeps its subscriptions and QoS 1 messages while it is away. QoS 2 is served
-    as QoS 1 and nothing is retransmitted.
+    on subscribe, and an empty retained message clears the topic's. Last wills are published when
+    a client drops, and a client that connects with clean session off keeps its subscriptions and
+    QoS 1 messages while it is away. QoS 2 is served as QoS 1 and nothing is retransmitted.
 
     Attributes:
         clock: Where the time comes from.
@@ -243,8 +243,10 @@ class FakeBroker:
         """Deliver a message to every matching session. Returns whether any session matched."""
         if topic in {STATE_TOPIC.name, HEARTBEAT_TOPIC.name}:
             self._heard = self.clock()
-        if retain:
+        if retain and payload:
             self.retained[topic] = (payload, qos)
+        elif retain:  # an empty retained message clears the topic's retained one
+            self.retained.pop(topic, None)
         delivered = False
         for session in self._sessions.values():
             granted = session.granted(topic)

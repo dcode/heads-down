@@ -158,6 +158,23 @@ async def test_a_subscriber_receives_the_retained_state_and_bridge_status(rig: R
     await bridge.disconnect()
 
 
+async def test_an_empty_retained_message_clears_the_retained_one(rig: Rig) -> None:
+    bridge = rig.client()
+    await bridge.connect()
+    await bridge.publish("focus/desk/state", '{"n": 1}', qos=1, retain=True)
+    await bridge.publish("focus/desk/state", "", qos=1, retain=True)
+    display = rig.display()
+    await display.connect()
+    await display.subscribe("focus/desk/state", qos=1)
+    await display.subscribe("focus/desk/heartbeat")
+    messages = display.messages()
+    await bridge.publish("focus/desk/heartbeat", "1")
+    async with asyncio.timeout(5):
+        assert await anext(messages) == IncomingMessage("focus/desk/heartbeat", b"1")
+    await display.disconnect()
+    await bridge.disconnect()
+
+
 async def raw_connect(rig: Rig, flags: int, client_id: bytes, rest: bytes = b"") -> RawClient:
     """Connect with hand-built CONNECT flags, for what the real client can't do on purpose."""
     reader, writer = await asyncio.open_connection(
