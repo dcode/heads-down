@@ -104,7 +104,12 @@ display shows its Skip break button only while the State has `skip_break_allowed
 `{v, kind, started_at, ended_at, task_id}`, with `task_id` null for a Break. Sent by the display
 when a countdown ran out while the Link was not `live`. The Bridge records it itself if TaskNotes
 has no Session for that interval, as a marked time entry on the Task note (see DESIGN.md). A Break
-is acknowledged and ignored. The message needs no change: the Task and the exact interval identify it.
+is acknowledged and ignored. The message needs no change: the Task and the interval identify it.
+
+One Pomodoro is recorded once, even when two displays both report it. Their `started_at` values can
+differ slightly, so the Bridge treats a time entry it wrote on the same Task note that overlaps the
+interval as covering it, just as it treats an overlapping TaskNotes Session. Two Pomodoros on one
+Task that do not overlap (one may start the moment the other ends) are both recorded.
 
 `started_at` is when the countdown really began, not `ends_at` minus `duration_s`: pausing and
 resuming moves `ends_at`. The State carries no start time, so the display remembers it from the
