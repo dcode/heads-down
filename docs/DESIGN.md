@@ -230,6 +230,14 @@ unchanged and depends on the Bridge package, never the other way round.
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
   A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
+- **Idle Pages.** Idle has three Pages (agenda, Tasks, now playing). Which one is up is the user's
+  choice and lives in `Display` with the other display rules: idle begins on the agenda each time
+  it is entered, and the chosen Page stays while States arrive, as on the board. The board's
+  swipes become the footer links and the Left and Right arrow keys; the Pages do not wrap. The
+  agenda follows the board's timeline exactly (at most five entries, entries ending before they
+  start skipped, a five-hour window from the earliest entry's hour, or the current hour when
+  empty, 104 px per hour) in the machine's local time zone. Now playing is static sample data,
+  its play button toggling locally, until the board's Music Assistant work settles playback.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
   QoS and retain rules. For now the app sends them whenever it is connected; disabling them unless
   the Link is live comes with the Link rules (#23).

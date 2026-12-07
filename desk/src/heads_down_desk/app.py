@@ -66,11 +66,16 @@ class DeskApp:
         finally:
             await self._client.disconnect()
 
-    async def send(self, command: CommandName) -> None:
-        """Publish a Command for the Bridge."""
+    def turn(self, step: int) -> None:
+        """Move between the idle Pages, `step` Pages forward or back."""
+        self._display.turn(step)
+        self._show()
+
+    async def send(self, command: CommandName, task_id: str | None = None) -> None:
+        """Publish a Command for the Bridge; `task_id` names the Task to start."""
         await self._client.publish(
             COMMAND_TOPIC.name,
-            Command(command, self._clock.now()).to_json(),
+            Command(command, self._clock.now(), task_id).to_json(),
             COMMAND_TOPIC.qos,
             retain=COMMAND_TOPIC.retain,
         )

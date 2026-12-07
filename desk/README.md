@@ -5,7 +5,17 @@ contract over MQTT, under its own client id, beside the board or on its own. It 
 package in this repository's uv workspace, so the Bridge's dependencies stay lean
 ([ADR 0004](../docs/adr/0004-nicegui-desktop-app-as-a-separate-package.md)).
 
-So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume.
+So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume,
+and the three idle Pages:
+
+- **Agenda:** today's Meetings (amber) and Time blocks (blue) on a five-hour timeline that starts
+  at the hour of the earliest entry, with a red line at the current time.
+- **Tasks:** up to five of today's Tasks; click one to start a Pomodoro on it.
+- **Now playing:** laid out like the board's, with sample data until real playback is settled.
+
+Move between them with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the Left and Right arrow
+keys. Idle always begins on the agenda, and the Page you pick stays while new States arrive.
+
 Other Modes show their name on a placeholder Page, and the window does not yet scale or stay on
 top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
 

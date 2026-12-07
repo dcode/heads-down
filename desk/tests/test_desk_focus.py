@@ -99,9 +99,9 @@ async def test_a_mode_without_its_own_page_is_named(
     user: User, bridge: FakeMqttClient, clock: FakeClock
 ):
     await publish_state(bridge, focus(clock))
-    await publish_state(bridge, State(Mode.IDLE, clock.now()))
+    await publish_state(bridge, State(Mode.DISCONNECTED, clock.now()))
 
-    await user.should_see("idle")
+    await user.should_see("disconnected")
     await user.should_not_see(marker="countdown")
 
 
