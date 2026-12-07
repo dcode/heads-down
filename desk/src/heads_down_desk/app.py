@@ -66,11 +66,16 @@ class DeskApp:
         finally:
             await self._client.disconnect()
 
-    async def send(self, command: CommandName) -> None:
-        """Publish a Command for the Bridge."""
+    async def send(self, command: CommandName, task_id: str | None = None) -> None:
+        """Publish a Command for the Bridge.
+
+        Args:
+            command: The Command.
+            task_id: The Task to start, for `start_pomodoro` only.
+        """
         await self._client.publish(
             COMMAND_TOPIC.name,
-            Command(command, self._clock.now()).to_json(),
+            Command(command, self._clock.now(), task_id).to_json(),
             COMMAND_TOPIC.qos,
             retain=COMMAND_TOPIC.retain,
         )

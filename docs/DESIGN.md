@@ -230,6 +230,15 @@ unchanged and depends on the Bridge package, never the other way round.
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
   A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
+- **Break, meeting-soon and after-meeting** (#22) follow the board's layout with one deliberate
+  difference: the Break Page's "UP NEXT" card shows the State's next Task (`task`), as the spec
+  asks, where the board shows the next agenda item. The card is hidden when the State has no next
+  Task, and Skip break shows only while `skip_break_allowed`. Meeting-soon counts down to the
+  Meeting's local start, clamped at `0:00`, and shows a carried Pomodoro as "Pomodoro running:" or
+  "Pomodoro paused:" with its time left; "Pause for meeting" (a `pause` Command) appears only for
+  a running one, and "Not now" sends `not_now`. After-meeting offers "Yes, start"
+  (`start_pomodoro` on the offered Task) only when the State has one, else shows "Nothing
+  queued"; "No, show agenda" sends `dismiss`.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
   QoS and retain rules. For now the app sends them whenever it is connected; disabling them unless
   the Link is live comes with the Link rules (#23).
