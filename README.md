@@ -15,12 +15,14 @@ A desk touchscreen that shows one thing at a time.
 A Python **bridge** reads an Obsidian vault ([TaskNotes](https://tasknotes.dev)
 plus meeting and daily notes), decides what the desk should show, and publishes
 it over MQTT. The display is an ESPHome and LVGL firmware that renders that
-state.
+state. The same display also runs as a desktop app, in a window on your
+computer, next to the board or instead of it.
 
 ## Status
 
 Early. The Bridge and the MQTT contract are written and tested against fakes. The firmware for the
-real board is not, so the display runs as a desktop simulator for now.
+real board is not, so the display runs as a desktop simulator or as the desktop app
+([`desk/`](desk/README.md)) for now.
 
 **Documentation:** <https://dcode.github.io/heads-down/>
 
@@ -30,7 +32,8 @@ real board is not, so the display runs as a desktop simulator for now.
 Obsidian vault ──▶ bridge ──MQTT──▶ display (ESP32-P4, 1024 × 600)
   TaskNotes API       │  focus/desk/state          │
   meeting notes       ◀──────────────────────────  │ focus/desk/command
-  daily notes                                      └─▶ Music Assistant (directly)
+  daily notes         │                            └─▶ Music Assistant (directly)
+                      └──MQTT──▶ desktop app (same contract, its own client id)
 ```
 
 The vault is the source of truth. The bridge publishes one state snapshot; the
@@ -63,6 +66,7 @@ uv run pre-commit run --all-files   # every hook
 uv run heads-down       # run the bridge (see config.example.toml)
 uv run python -m heads_down.sim   # build and open the display simulator
 uv run heads-down-desk  # open the desktop app (see desk/README.md)
+hatch run screenshots desk   # recapture the desktop app's screenshots for the docs
 ```
 
 The simulator needs SDL2 and the Xcode command-line tools; see

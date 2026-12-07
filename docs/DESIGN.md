@@ -231,7 +231,12 @@ unchanged and depends on the Bridge package, never the other way round.
   the Screen every second on the injected clock, so countdowns run locally from `ends_at`, and
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
-  A Mode without a Page yet shows its name on a placeholder Page until its ticket lands.
+  Every Mode has a Page; the placeholder Page that showed a Mode's name before its ticket landed
+  is now reached by no valid State.
+- **Buttons take the board's colors.** NiceGUI gives every button Quasar's `primary` color, and
+  Quasar's color classes set the text color with `!important`, overriding each button's own
+  style: the screenshots (#27) showed blue labels where the board has white or dark ones. Every
+  button is built with `color=None`, and a test checks that none carries a Quasar color.
 - **Idle Pages.** Idle has three Pages (agenda, Tasks, now playing). Which one is up is the user's
   choice and lives in `Display` with the other display rules: idle begins on the agenda each time
   it is entered, and the chosen Page stays while States arrive, as on the board. The board's
@@ -307,6 +312,11 @@ unchanged and depends on the Bridge package, never the other way round.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
   checked by hand.
+- **The MQTT client is built on first use.** `aiomqtt.Client` binds itself to the running event
+  loop when it is created and fails without one, and there is no loop until NiceGUI starts. So
+  `cli.main` hands `DeskApp` a `LazyClient` that builds the real client on its first call, which
+  is always in the app's own tasks. Found while taking the screenshots (#27): the command as
+  shipped stopped at start.
 - **Scaling (#25).** pywebview cannot lock a window's aspect ratio, and snapping the size back on
   every resize event fights the user's drag. So the window takes any size, and the page scales the
   1024 × 600 canvas with a CSS transform to the largest size that fits, centered, with the
@@ -378,3 +388,15 @@ Zensical builds `docs/site` and a GitHub Actions workflow publishes it to GitHub
 are kept apart from the contributor and agent records in `docs/`. Screenshots come from
 `scripts/screenshots.py`, which captures the simulator's own window, so they can be regenerated
 after any UI change. CI cannot take them (it needs a macOS window server), so they are committed.
+
+The desktop app's screenshots (`desk-*.png`, #27) are taken differently: the page, not the
+window. The script runs the fake broker, the fake Bridge over MQTT and the real app, with
+`scripts/desk_page.py` serving the app's page on loopback instead of opening pywebview, and a
+headless Chromium (Playwright) at 1024 × 600 captures it. This needs no Screen Recording
+permission and draws nothing on screen, and the canvas is the window's whole content at the
+default size, so nothing is lost. The fake Bridge is driven through its console (`mode`,
+`link`), so every shot comes over MQTT as in real use. Both run in a time zone chosen so local
+time reads 11:40, inside the fake Bridge's sample agenda, so the agenda's now line and the clock
+look the same whenever the shots are taken. The window frame itself (title bar, pin behavior,
+scaling) is still checked by hand. Both scripts are development tools outside the package, the
+type check and coverage, as `scripts/screenshots.py` always was.

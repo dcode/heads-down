@@ -5,7 +5,11 @@ contract over MQTT, under its own client id, beside the board or on its own. It 
 package in this repository's uv workspace, so the Bridge's dependencies stay lean
 ([ADR 0004](../docs/adr/0004-nicegui-desktop-app-as-a-separate-package.md)).
 
-So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume;
+User documentation, with screenshots of every Page: the
+[Desktop app](https://dcode.github.io/heads-down/desktop-app/) page of the documentation site
+([source](../docs/site/desktop-app.md)).
+
+It shows the focus Page (countdown and Task, running or paused) with Pause and Resume;
 the Break Page with its countdown, the next Task and Skip break when the Bridge allows it; the
 meeting-soon Page with the time to the Meeting, any Pomodoro carried along, "Pause for meeting"
 and "Not now"; the after-meeting Page, which offers a new Pomodoro on the next Task or goes
@@ -19,7 +23,8 @@ back to the agenda; and the three idle Pages:
 Move between them with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the Left and Right arrow
 keys. Idle always begins on the agenda, and the Page you pick stays while new States arrive.
 
-Other Modes show their name on a placeholder Page. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+Every Mode has its Page. See [docs/ROADMAP.md](../docs/ROADMAP.md) for what is still to check
+by hand.
 
 ## The window
 
@@ -88,3 +93,9 @@ with `mode focus` (or `idle`, `break`, `meeting-soon`, `after-meeting`) at its p
 The tests in `desk/tests` run with the rest of the suite (`uv run pytest` at the root) and drive
 the app from outside: State goes in through the in-memory broker in `tests/harness`, time moves on
 its fake clock, and NiceGUI's simulated user checks what is on screen. No window or browser opens.
+
+## Screenshots
+
+`hatch run screenshots desk` recaptures `docs/site/assets/screenshots/desk-*.png` with no window:
+it runs the fake broker, the fake Bridge over MQTT and this app, serving the page to a headless
+browser (`scripts/desk_page.py`). See the site's Development page.

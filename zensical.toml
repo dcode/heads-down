@@ -12,6 +12,7 @@ nav = [
     { "Overview" = "index.md" },
     { "Using the display" = "using.md" },
     { "Setting up" = "setup.md" },
+    { "Desktop app" = "desktop-app.md" },
     { "How it works" = "how-it-works.md" },
     { "Development" = "development.md" },
 ]

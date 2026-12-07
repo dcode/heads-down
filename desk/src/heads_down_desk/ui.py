@@ -180,7 +180,7 @@ def _disconnected(shown: Shown, desk: DeskApp) -> None:
             f"left: 162px; top: 484px; width: 700px; text-align: center; font-size: 28px;"
             f" color: {QUIET}"
         )
-        ui.button("Now playing \u203a", on_click=lambda: desk.turn(1)).props(
+        ui.button("Now playing \u203a", on_click=lambda: desk.turn(1), color=None).props(
             "flat no-caps unelevated"
         ).classes("at small").mark("now-playing").style(
             f"right: 48px; top: 540px; height: 40px; color: {QUIET}"
@@ -234,7 +234,7 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
             " line-height: 1.1"
         ).bind_text_from(shown, "task")
         (
-            ui.button(on_click=press)
+            ui.button(on_click=press, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("control")
@@ -264,7 +264,7 @@ def _on_top_toggle(window: DeskWindow) -> None:
         tip.set_text(hint())
 
     pin = (
-        ui.button(icon="push_pin", on_click=press)
+        ui.button(icon="push_pin", on_click=press, color=None)
         .props("flat round dense")
         .classes("at")
         .mark("on-top")
@@ -309,7 +309,7 @@ def _break(shown: Shown, desk: DeskApp) -> None:
                 " white-space: nowrap; text-overflow: ellipsis"
             ).bind_text_from(shown, "task")
         (
-            ui.button("Skip break", icon="fast_forward", on_click=skip)
+            ui.button("Skip break", icon="fast_forward", on_click=skip, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("skip-break")
@@ -361,7 +361,7 @@ def _meeting_soon(shown: Shown, desk: DeskApp) -> None:
             ui.icon("schedule").style(f"color: {FOCUS_RED}; font-size: 36px")
             ui.label().style(f"font-size: 28px; color: {INK_SOFT}").bind_text_from(shown, "carried")
         (
-            ui.button("Pause for meeting", on_click=pause)
+            ui.button("Pause for meeting", on_click=pause, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("pause-for-meeting")
@@ -372,7 +372,7 @@ def _meeting_soon(shown: Shown, desk: DeskApp) -> None:
             .bind_visibility_from(shown, "pause_for_meeting")
         )
         (
-            ui.button("Not now", on_click=not_now)
+            ui.button("Not now", on_click=not_now, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("not-now")
@@ -412,7 +412,7 @@ def _after_meeting(shown: Shown, desk: DeskApp) -> None:
                 shown, "offer", backward=bool
             )
         (
-            ui.button("Yes, start", icon="play_arrow", on_click=start)
+            ui.button("Yes, start", icon="play_arrow", on_click=start, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("start")
@@ -424,7 +424,7 @@ def _after_meeting(shown: Shown, desk: DeskApp) -> None:
             .bind_enabled_from(shown, "live")
         )
         (
-            ui.button("No, show agenda", on_click=dismiss)
+            ui.button("No, show agenda", on_click=dismiss, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
             .mark("dismiss")
@@ -487,7 +487,7 @@ def _footer(desk: DeskApp, page: Page, back: str, forward: str) -> None:
         )
     for text, step, side in ((back, -1, "left: 48px"), (forward, 1, "right: 48px")):
         if text:
-            ui.button(text, on_click=lambda step=step: desk.turn(step)).props(
+            ui.button(text, on_click=lambda step=step: desk.turn(step), color=None).props(
                 "flat no-caps unelevated"
             ).classes("at small").mark("back" if step < 0 else "forward").style(
                 f"{side}; top: 540px; height: 40px; color: {QUIET}"
@@ -562,7 +562,7 @@ def _tasks(shown: Shown, desk: DeskApp) -> None:
         )
         for index in range(MAX_ROWS):
             row = (
-                ui.button(on_click=lambda index=index: start(index))
+                ui.button(on_click=lambda index=index: start(index), color=None)
                 .props("flat no-caps unelevated")
                 .classes("at")
                 .mark(f"task-{index + 1}")
@@ -636,11 +636,11 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
         ui.label("1:42").classes("at small").style("left: 516px; top: 326px")
         ui.label("4:05").classes("at small").style("right: 48px; top: 326px")
         ghost = f"border-radius: 50%; border: 1px solid {BORDER}; color: {INK}; font-size: 22px"
-        ui.button(icon="skip_previous").props("flat unelevated").classes("at").style(
+        ui.button(icon="skip_previous", color=None).props("flat unelevated").classes("at").style(
             f"left: 594px; top: 380px; width: 72px; height: 72px; {ghost}"
         )
         play = (
-            ui.button(icon="pause")
+            ui.button(icon="pause", color=None)
             .props("flat unelevated")
             .classes("at")
             .mark("play")
@@ -650,7 +650,7 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
             )
         )
         play.on_click(lambda: play.set_icon("play_arrow" if play.icon == "pause" else "pause"))
-        ui.button(icon="skip_next").props("flat unelevated").classes("at").style(
+        ui.button(icon="skip_next", color=None).props("flat unelevated").classes("at").style(
             f"left: 826px; top: 380px; width: 72px; height: 72px; {ghost}"
         )
         ui.icon("volume_up", size="26px").classes("at").style(

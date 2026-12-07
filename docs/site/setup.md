@@ -64,5 +64,5 @@ Logs go to `~/Library/Logs/heads-down/bridge.log`.
 
 ## No board yet?
 
-Run your real Bridge against the simulator: see
-[the real Bridge with the simulator](development.md#the-real-bridge-with-the-simulator).
+Run the [desktop app](desktop-app.md) as your display, or run your real Bridge against the
+simulator: see [the real Bridge with the simulator](development.md#the-real-bridge-with-the-simulator).
