@@ -552,8 +552,10 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
 
 def _tasks(shown: Shown, desk: DeskApp) -> None:
     async def start(index: int) -> None:
-        # A row is visible only while its Task is listed, so it can only be clicked then.
-        await desk.send(CommandName.START_POMODORO, shown.tasks[index].id)
+        # The list can shrink between the row being drawn and the click arriving.
+        task = _nth(shown.tasks, index)
+        if task is not None:
+            await desk.send(CommandName.START_POMODORO, task.id)
 
     with _page(shown, Page.TASKS):
         ui.label("Today's tasks").classes("at h32").style("left: 48px; top: 30px")
