@@ -43,6 +43,8 @@ Last updated: 2026-12-07
       the display's Skip break button is wired, so #13's follow-up on it is done
 - [x] An offline Pomodoro reported by two displays is recorded once: an overlapping `heads-down:`
       entry on the Task note covers the interval (#19)
+- [x] Fake Bridge over MQTT (`hatch run sim-bridge --mqtt`): drives an MQTT display through the
+      fake broker with no vault, with `mode` and `link offline|silent|live` (#26, part of #17)
 
 ## Confirm against the real thing
 
