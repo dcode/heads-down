@@ -43,8 +43,9 @@ records](docs/adr/) for why.
 | Path | What |
 | --- | --- |
 | `src/heads_down/` | The bridge and the `python -m heads_down.sim` simulator launcher |
+| `desk/` | The desktop app: the display in a native window (NiceGUI). See [desk/README.md](desk/README.md) |
 | `display/` | ESPHome + LVGL firmware: shared UI, simulator and (later) device config. See [display/README.md](display/README.md) |
-| `tests/` | Tests for the Python code |
+| `tests/` | Tests for the Bridge, and the harness the desktop app's tests share |
 | `GLOSSARY.md` | The project's vocabulary: Mode, Page, Link, Pomodoro, Session and more |
 | `docs/adr/` | Architecture decision records |
 | `docs/agents/` | Issue tracker, triage labels and domain-doc config for coding agents |
@@ -61,6 +62,7 @@ uv run ty check         # type check (warnings are errors)
 uv run pre-commit run --all-files   # every hook
 uv run heads-down       # run the bridge (see config.example.toml)
 uv run python -m heads_down.sim   # build and open the display simulator
+uv run heads-down-desk  # open the desktop app (see desk/README.md)
 ```
 
 The simulator needs SDL2 and the Xcode command-line tools; see

@@ -10,7 +10,8 @@ Last updated: 2026-12-07
 - **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
-  runs in the desktop simulator against a fake Bridge. Nothing has run against a real TaskNotes,
+  runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
+  focus Page so far. Nothing has run against a real TaskNotes,
   broker or board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
@@ -27,7 +28,7 @@ Last updated: 2026-12-07
 - [x] Fake broker serves several MQTT clients: topic routing, retained messages on subscribe,
       last wills and persistent sessions, so a second display can share it (#18, part of #17)
 - [x] Documentation site (Zensical, `docs/site`) with screenshots captured from the simulator
-- [x] Glossary, ADRs 0001–0003 and the design spec
+- [x] Glossary, ADRs 0001–0004 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
 - [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
@@ -45,6 +46,10 @@ Last updated: 2026-12-07
       entry on the Task note covers the interval (#19)
 - [x] Fake Bridge over MQTT (`hatch run sim-bridge --mqtt`): drives an MQTT display through the
       fake broker with no vault, with `mode` and `link offline|silent|live` (#26, part of #17)
+- [x] Desktop app skeleton (#20, part of #17): the `heads-down-desk` workspace package in `desk/`
+      (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
+      id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
+      NiceGUI's simulated user with the harness broker and fake clock
 
 ## Confirm against the real thing
 
@@ -57,6 +62,11 @@ environment. Give the exact command to run, and tick each one when it is checked
       that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
+- [ ] The desktop app's native window opens and shows the focus Page: with the fake broker and the
+      real Bridge running (see `desk/README.md`), `uv run heads-down-desk --config
+      ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
+      from the window. Checked so far only headless: the page served on loopback, and the app's
+      MQTT client against the fake broker over TLS.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
@@ -72,10 +82,13 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 ## Next up
 
-Tracked as sub-issues of #1. Both remaining tickets need the real board, so they are for a human.
+Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
-2. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
+1. Desktop app (#17): idle Pages (#21), Break and Meeting Modes (#22), Link and disconnected
+   behavior (#23), offline Finished messages that survive a restart (#24), the resizable,
+   always-on-top window (#25) and docs (#27).
+2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
+3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
 
 ## Later

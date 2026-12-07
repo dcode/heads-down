@@ -116,6 +116,19 @@ async def test_aiomqtt_client_yields_received_messages_as_topic_and_bytes(
     ]
 
 
+def test_aiomqtt_client_can_be_built_without_a_last_will(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    FakeAio.instances.clear()
+    monkeypatch.setattr(mqtt.aiomqtt, "Client", FakeAio)
+    monkeypatch.setattr(mqtt.ssl, "create_default_context", lambda **_: object())
+
+    mqtt.build_client(config.mqtt)
+
+    assert FakeAio.instances[0].kwargs["will"] is None
+    assert FakeAio.instances[0].kwargs["clean_session"] is False
+
+
 def test_keychain_secrets_read_the_heads_down_service(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[tuple[str, str]] = []
 
