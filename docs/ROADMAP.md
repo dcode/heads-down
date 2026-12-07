@@ -41,6 +41,8 @@ Last updated: 2026-12-07
       simulate outages
 - [x] Break after a completed Pomodoro, with `skip_break` and the `allow_skip_break` option (#8);
       the display's Skip break button is wired, so #13's follow-up on it is done
+- [x] An offline Pomodoro reported by two displays is recorded once: an overlapping `heads-down:`
+      entry on the Task note covers the interval (#19)
 
 ## Confirm against the real thing
 
