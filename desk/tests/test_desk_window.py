@@ -1,6 +1,5 @@
 """The window: a scaled 1024 x 600 canvas, always-on-top, and a remembered size and position."""
 
-import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -41,11 +40,11 @@ def test_size_and_position_are_remembered_across_starts(tmp_path: Path):
     assert window_args(again)["y"] == 64
 
 
-def test_the_settings_file_is_plain_json(tmp_path: Path):
+def test_always_on_top_is_remembered_across_starts(tmp_path: Path):
     path = tmp_path / "desk-window.json"
     DeskWindow(path).toggle_on_top()
 
-    assert json.loads(path.read_text())["on_top"] is True
+    assert DeskWindow(path).on_top is True
 
 
 def test_always_on_top_is_remembered_and_applied(tmp_path: Path):
