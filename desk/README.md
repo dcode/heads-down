@@ -6,8 +6,19 @@ package in this repository's uv workspace, so the Bridge's dependencies stay lea
 ([ADR 0004](../docs/adr/0004-nicegui-desktop-app-as-a-separate-package.md)).
 
 So far it shows the focus Page (countdown and Task, running or paused) with Pause and Resume.
-Other Modes show their name on a placeholder Page, and the window does not yet scale or stay on
-top. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+Other Modes show their name on a placeholder Page. See [docs/ROADMAP.md](../docs/ROADMAP.md).
+
+## The window
+
+The window opens with the board's full 1024 × 600 screen below the title bar. Resize it to any
+size and the whole screen scales to fit, keeping its shape, with the rest of the window filled
+with the background; nothing reflows and nothing scrolls. It goes down to half size, where every
+control still works.
+
+The pin in the bottom-left corner keeps the window above other windows; click it again to turn
+that off. The choice, the window's size and its position are kept in `desk-window.json` beside the
+settings file (by default `~/.config/heads-down/desk-window.json`) and restored at the next start.
+Delete that file to go back to the default size and placement.
 
 ## Setup
 

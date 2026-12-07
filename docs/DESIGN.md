@@ -236,6 +236,21 @@ unchanged and depends on the Bridge package, never the other way round.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
   checked by hand.
+- **Scaling (#25).** pywebview cannot lock a window's aspect ratio, and snapping the size back on
+  every resize event fights the user's drag. So the window takes any size, and the page scales the
+  1024 × 600 canvas with a CSS transform to the largest size that fits, centered, with the
+  background around it. A transform scales without reflow and keeps clicks on target; `zoom`
+  would change layout metrics. A small script sets the scale on load and whenever the viewport
+  changes (a `ResizeObserver` as well as `resize`, since WebKit missed one `resize` event in a
+  hand check). pywebview sizes the window's frame, title bar included, so a first start asks for
+  1024 × 628 to leave a 1024 × 600 page on macOS; the minimum is half the canvas plus the title
+  bar.
+- **Remembered window (#25).** `DeskWindow` keeps the size and position the window reports and the
+  always-on-top choice in `desk-window.json` beside the settings file, written whenever one
+  changes, and passes them back as pywebview options at the next start. A damaged file is ignored
+  with a warning. Always-on-top is toggled by a pin in the canvas's bottom-left corner, clear of
+  the board's layout and of the Link badge (top right); it is only shown in the window, so the
+  board's Pages stay the same.
 
 ## Testing Decisions
 

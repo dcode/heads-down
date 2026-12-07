@@ -12,6 +12,7 @@ from heads_down.mqtt import build_client
 from heads_down.secrets import KeychainSecrets
 from heads_down_desk.app import DeskApp
 from heads_down_desk.config import default_config_path, load_desk_config
+from heads_down_desk.window import DeskWindow, window_args
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -19,11 +20,12 @@ if TYPE_CHECKING:
     from heads_down.bridge import MqttClient
     from heads_down.config import MqttConfig, SecretsProvider
 
-    type Start = Callable[[DeskApp, dict[str, Any]], None]
+    type Start = Callable[[DeskApp, DeskWindow, dict[str, Any]], None]
 
 LOOPBACK = "127.0.0.1"
 TITLE = "heads-down"
-CANVAS = (1024, 600)
+WINDOW_FILE = "desk-window.json"
+"""Where the window's size, position and always-on-top are kept: beside the settings file."""
 
 
 def free_port() -> int:
@@ -33,26 +35,41 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
-def window_options(port: int) -> dict[str, Any]:
-    """Return the `ui.run` options: a native window served from loopback only."""
+def window_options(port: int, window: DeskWindow) -> dict[str, Any]:
+    """Return the `ui.run` options: a native window served from loopback only, at its last size."""
     return {
         "host": LOOPBACK,
         "port": port,
         "native": True,
         "reload": False,
         "title": TITLE,
-        "window_size": CANVAS,
+        "window_size": window.size,
         "show_welcome_message": False,
     }
 
 
-def open_window(desk: DeskApp, options: dict[str, Any]) -> None:  # pragma: no cover - a window
-    """Build the page for `desk` and run NiceGUI until the window closes."""
-    from nicegui import ui  # noqa: PLC0415 - NiceGUI is only needed once a window opens
+def open_window(  # pragma: no cover - opens a native window
+    desk: DeskApp, window: DeskWindow, options: dict[str, Any]
+) -> None:
+    """Build the page for `desk` and run NiceGUI until the window closes.
+
+    The window process reports moves and resizes, which `window` remembers, and applies the
+    always-on-top choice made on the page.
+    """
+    from nicegui import app, ui  # noqa: PLC0415 - NiceGUI is only needed once a window opens
 
     from heads_down_desk.ui import install  # noqa: PLC0415 - see above
 
-    ui.run(install(desk), **options)
+    def apply_on_top(on_top: bool) -> None:  # noqa: FBT001 - a plain callback
+        if app.native.main_window is not None:
+            # NiceGUI's stand-in proxy, used only without pywebview, lacks the method.
+            app.native.main_window.set_always_on_top(on_top)  # ty: ignore[missing-union-attribute]
+
+    window.watch_on_top(apply_on_top)
+    app.native.window_args.update(window_args(window))
+    app.native.on("resized", lambda e: window.resized(e.args["width"], e.args["height"]))
+    app.native.on("moved", lambda e: window.moved(e.args["x"], e.args["y"]))
+    ui.run(install(desk, window), **options)
 
 
 def main(
@@ -88,5 +105,10 @@ def main(
     except ConfigError as error:
         print(f"heads-down-desk: {error}", file=sys.stderr)
         return 2
-    start(DeskApp(make_client(config.mqtt), SystemClock()), window_options(free_port()))
+    window = DeskWindow(args.config.with_name(WINDOW_FILE))
+    start(
+        DeskApp(make_client(config.mqtt), SystemClock()),
+        window,
+        window_options(free_port(), window),
+    )
     return 0

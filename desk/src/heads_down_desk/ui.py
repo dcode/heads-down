@@ -13,11 +13,13 @@ from nicegui.binding import BindableProperty
 
 from heads_down.contract import CommandName
 from heads_down_desk.display import Page, Screen
+from heads_down_desk.window import FIT_CSS, FIT_SCRIPT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from heads_down_desk.app import DeskApp
+    from heads_down_desk.window import DeskWindow
 
 WIDTH = 1024
 HEIGHT = 600
@@ -133,15 +135,42 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
         )
 
 
+def _on_top_toggle(window: DeskWindow) -> None:
+    """A small pin in the bottom-left corner, outside the board's layout, for always-on-top."""
+
+    def look() -> str:
+        return INK if window.on_top else QUIET
+
+    def hint() -> str:
+        return f"Keep on top: {'on' if window.on_top else 'off'}"
+
+    def press() -> None:
+        window.toggle_on_top()
+        pin.style(f"color: {look()}")
+        tip.set_text(hint())
+
+    pin = (
+        ui.button(icon="push_pin", on_click=press)
+        .props("flat round dense")
+        .classes("at")
+        .mark("on-top")
+        .style(f"left: 8px; top: 556px; width: 36px; height: 36px; color: {look()}")
+    )
+    with pin:
+        tip = ui.tooltip(hint())
+
+
 PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (_waiting, _placeholder, _focus)
 """Builders for every Page; each draws its Page, visible only while it is current."""
 
 
-def install(desk: DeskApp) -> Callable[[], None]:
+def install(desk: DeskApp, window: DeskWindow | None = None) -> Callable[[], None]:
     """Register the app with NiceGUI, to run once NiceGUI starts.
 
     Args:
         desk: The app whose Screen the window shows.
+        window: The native window's remembered settings; with it, the page offers
+            always-on-top.
 
     Returns:
         The root function to pass to `ui.run`, which builds the page for each client.
@@ -152,8 +181,12 @@ def install(desk: DeskApp) -> Callable[[], None]:
 
     def root() -> None:
         ui.add_css(CSS)
+        ui.add_css(FIT_CSS)
+        ui.add_head_html(FIT_SCRIPT)
         with ui.element("div").classes("canvas"):
             for build in PAGES:
                 build(shown, desk)
+            if window is not None:
+                _on_top_toggle(window)
 
     return root
