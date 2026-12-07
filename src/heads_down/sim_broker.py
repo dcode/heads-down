@@ -6,10 +6,10 @@ connects to over MQTT, and it hands what the Bridge publishes to the simulator o
 Mode: the real Bridge does.
 
 Other MQTT clients, such as a second display, can connect at the same time: messages are routed
-by topic, retained messages arrive on subscribe, last wills are published and a persistent session
-holds QoS 1 messages while its client is away. It is still a stand-in, not a general broker: it
-accepts any user name and password, serves QoS 2 as QoS 1, never retransmits and listens on the
-loopback interface only.
+by topic, retained messages arrive on subscribe (an empty one clears it), last wills are published
+and a persistent session holds QoS 1 messages while its client is away. It is still a stand-in,
+not a general broker: it accepts any user name and password, serves QoS 2 as QoS 1, never
+retransmits and listens on the loopback interface only.
 
 Usage::
 
@@ -96,12 +96,43 @@ def matches(topic_filter: str, topic: str) -> bool:
     return len(filters) == len(levels)
 
 
+def granted_qos(subscriptions: dict[str, int], topic: str) -> int | None:
+    """The highest QoS among the subscriptions whose filter matches the topic, or None."""
+    levels = [qos for topic_filter, qos in subscriptions.items() if matches(topic_filter, topic)]
+    return max(levels) if levels else None
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    """A message as the broker routes it.
+
+    Attributes:
+        topic: Where it is published.
+        payload: Its bytes.
+        qos: Its delivery level, 0 or 1.
+        retain: Whether the broker keeps it for later subscribers.
+    """
+
+    topic: str
+    payload: bytes
+    qos: int
+    retain: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Retained:
+    """What the broker keeps for one topic: the last retained payload and its QoS."""
+
+    payload: bytes
+    qos: int
+
+
 @dataclass(frozen=True, slots=True)
 class _Connect:
     client_id: str
     clean: bool
     keepalive: int
-    will: tuple[str, bytes, int, bool] | None
+    will: Message | None
 
 
 @dataclass
@@ -115,8 +146,7 @@ class _Session:
 
     def granted(self, topic: str) -> int | None:
         """The highest QoS this session subscribed to the topic at, or None."""
-        levels = [qos for f, qos in self.subscriptions.items() if matches(f, topic)]
-        return max(levels) if levels else None
+        return granted_qos(self.subscriptions, topic)
 
     def send(self, topic: str, payload: bytes, qos: int, *, retain: bool = False) -> None:
         """Write a message to the client, or hold it while the client is away if it is QoS 1."""
@@ -136,9 +166,9 @@ class FakeBroker:
     """A small MQTT broker for a Bridge and its displays, plus the simulator's HTTP requests.
 
     Messages are routed by topic, with ``+`` and ``#`` wildcards. Retained messages are delivered
-    on subscribe, last wills are published when a client drops, and a client that connects with
-    clean session off keeps its subscriptions and QoS 1 messages while it is away. QoS 2 is served
-    as QoS 1 and nothing is retransmitted.
+    on subscribe, and an empty retained message clears the topic's. Last wills are published when
+    a client drops, and a client that connects with clean session off keeps its subscriptions and
+    QoS 1 messages while it is away. QoS 2 is served as QoS 1 and nothing is retransmitted.
 
     Attributes:
         clock: Where the time comes from.
@@ -146,7 +176,7 @@ class FakeBroker:
     """
 
     clock: Callable[[], datetime] = _clock
-    retained: dict[str, tuple[bytes, int]] = field(default_factory=dict)
+    retained: dict[str, Retained] = field(default_factory=dict)
     _heard: datetime | None = field(default=None, init=False)
     _sessions: dict[str, _Session] = field(default_factory=dict, init=False)
     _held: list[tuple[str, bytes]] = field(default_factory=list, init=False)
@@ -196,7 +226,7 @@ class FakeBroker:
             if connect.clean:
                 del self._sessions[connect.client_id]
         if connect.will is not None:
-            self._route(*connect.will)
+            self._route(connect.will)
 
     @staticmethod
     def _read_connect(body: bytes) -> _Connect:
@@ -207,7 +237,7 @@ class FakeBroker:
         if flags & 0x04:
             topic, at = _field(body, at)
             payload, _ = _field(body, at)
-            will = (topic.decode(), payload, min(flags >> 3 & 0x03, 1), bool(flags & 0x20))
+            will = Message(topic.decode(), payload, min(flags >> 3 & 0x03, 1), bool(flags & 0x20))
         return _Connect(client_id.decode(), bool(flags & 0x02), keepalive, will)
 
     def _handle(
@@ -219,50 +249,54 @@ class FakeBroker:
             if qos:  # acknowledge the packet id
                 writer.write(encode(PUBACK, body[at : at + 2]))
                 at += 2
-            self._route(topic.decode(), body[at:], qos, bool(flags & 0x01))
+            self._route(Message(topic.decode(), body[at:], qos, bool(flags & 0x01)))
         elif kind == SUBSCRIBE:
-            at, granted, added = 2, bytearray(), _Session()
+            at, granted, added = 2, bytearray(), dict[str, int]()
             while at < len(body):
                 topic_filter, at = _field(body, at)
-                session.subscriptions[topic_filter.decode()] = min(body[at], 1)
-                added.subscriptions[topic_filter.decode()] = min(body[at], 1)
+                added[topic_filter.decode()] = min(body[at], 1)
                 granted.append(min(body[at], 1))
                 at += 1
+            session.subscriptions.update(added)
             writer.write(encode(SUBACK, body[:2] + bytes(granted)))
-            for topic, (payload, qos) in self.retained.items():
-                level = added.granted(topic)
+            for topic, kept in self.retained.items():
+                level = granted_qos(added, topic)
                 if level is not None:
-                    session.send(topic, payload, min(qos, level), retain=True)
+                    session.send(topic, kept.payload, min(kept.qos, level), retain=True)
             held, self._held = self._held, []
             for message in held:
                 self.publish(*message)
         elif kind == PINGREQ:
             writer.write(encode(PINGRESP))
 
-    def _route(self, topic: str, payload: bytes, qos: int, retain: bool) -> bool:  # noqa: FBT001 - mirrors the packet's fields
+    def _route(self, message: Message) -> bool:
         """Deliver a message to every matching session. Returns whether any session matched."""
+        topic, payload = message.topic, message.payload
         if topic in {STATE_TOPIC.name, HEARTBEAT_TOPIC.name}:
             self._heard = self.clock()
-        if retain:
-            self.retained[topic] = (payload, qos)
+        if message.retain and payload:
+            self.retained[topic] = Retained(payload, message.qos)
+        elif message.retain:  # an empty retained message clears the topic's retained one
+            self.retained.pop(topic, None)
         delivered = False
         for session in self._sessions.values():
             granted = session.granted(topic)
             if granted is not None:
-                session.send(topic, payload, min(qos, granted))
+                session.send(topic, payload, min(message.qos, granted))
                 delivered = True
         return delivered
 
     def publish(self, topic: str, payload: bytes) -> None:
         """Publish a QoS 1 message for the simulator, holding it until something subscribes."""
-        if not self._route(topic, payload, 1, False):  # noqa: FBT003 - not retained
+        if not self._route(Message(topic, payload, 1)):
             self._held.append((topic, payload))
 
     def handle_http(self, method: str, path: str, body: bytes) -> tuple[int, str]:
         """Answer the simulator the way ``sim_bridge`` does, from what the Bridge published."""
         match method, path:
             case "GET", "/state":
-                if self.retained.get(BRIDGE_TOPIC.name, (b"",))[0] != b"online":
+                status = self.retained.get(BRIDGE_TOPIC.name)
+                if status is None or status.payload != b"online":
                     return 503, "offline"
                 state = self.retained.get(STATE_TOPIC.name)
                 if (
@@ -271,7 +305,7 @@ class FakeBroker:
                     or self.clock() - self._heard > SILENT_AFTER
                 ):
                     return 204, ""
-                return 200, state[0].decode()
+                return 200, state.payload.decode()
             case "POST", "/command" | "/finished":
                 parse, rule = (
                     (parse_command, COMMAND_TOPIC)

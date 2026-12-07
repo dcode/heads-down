@@ -86,6 +86,12 @@ Last updated: 2026-12-07
       one, the window), the app in the architecture diagrams, and `hatch run screenshots desk`,
       which captures every Page and two Link-not-live screens from the real app over MQTT in a
       headless browser
+- [x] Desktop app code-review fixes (#17): a window file without a position no longer stops the
+      app; a Task that left the list before the click landed starts nothing; back-to-back
+      Pomodoros on one Task each get their own `started_at` (contract rule tightened); the fake
+      broker clears a retained message on an empty retained one; now playing's back link reads
+      "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
+      the unreachable placeholder Page and unclear names cleaned up
 
 ## Confirm against the real thing
 
@@ -152,6 +158,9 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
+4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+   sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
+   Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
 ## Later
 

@@ -231,8 +231,9 @@ unchanged and depends on the Bridge package, never the other way round.
   the Screen every second on the injected clock, so countdowns run locally from `ends_at`, and
   tells its watchers. `ui.py` binds NiceGUI elements to the Screen and holds no rules; each Page
   has a builder that draws it on the 1024 × 600 canvas in the board's coordinates and colors.
-  Every Mode has a Page; the placeholder Page that showed a Mode's name before its ticket landed
-  is now reached by no valid State.
+  Every Mode has a Page. The placeholder Page that showed a Mode's name before its ticket landed
+  is gone: `Display` matches the Modes whose Pages need fields (focus, Break, meeting-soon,
+  after-meeting) and shows idle's Pages for anything else, so the match needs no unreachable arm.
 - **Buttons take the board's colors.** NiceGUI gives every button Quasar's `primary` color, and
   Quasar's color classes set the text color with `!important`, overriding each button's own
   style: the screenshots (#27) showed blue labels where the board has white or dark ones. Every
@@ -253,7 +254,9 @@ unchanged and depends on the Bridge package, never the other way round.
   "Pomodoro paused:" with its time left; "Pause for meeting" (a `pause` Command) appears only for
   a running one, and "Not now" sends `not_now`. After-meeting offers "Yes, start"
   (`start_pomodoro` on the offered Task) only when the State has one, else shows "Nothing
-  queued"; "No, show agenda" sends `dismiss`.
+  queued"; "No, show agenda" sends `dismiss`. Its "25 min focus" line is fixed text mirroring the
+  board: an after-meeting State has no timer and the contract carries no Pomodoro length, so the
+  app cannot know a length set differently in TaskNotes.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
   QoS and retain rules. Pause, Resume and `start_pomodoro` are disabled on screen and dropped by
   `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and `not_now` go out whenever
@@ -285,7 +288,11 @@ unchanged and depends on the Bridge package, never the other way round.
   ("Bridge not responding"), not `offline`, which is accurate: the broker is reachable and no
   `offline` status has arrived.
 - **Finished messages (#24).** `Display` remembers each countdown's real start and says when a
-  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). `DeskApp` keeps
+  Finished message is due, by the rules in CONTRACT.md ("When Finished is sent"). A State carries
+  on the last countdown only if its time to go, as of its `sent_at`, matches what the last one had
+  left (within 2 s): matching kind, Task and length alone kept the first start for back-to-back
+  Pomodoros on one Task, so the second reported too long an interval (code review of #17). Both
+  times come from the Bridge's clock, so clock skew does not matter. `DeskApp` keeps
   due messages in an outbox and publishes them, oldest first, at QoS 1 as soon as its broker
   connection is up (at once if it is, so the broker holds them for an absent Bridge), dropping
   each only once the publish succeeds. The countdown in progress (the last State with a timer, its
@@ -305,13 +312,19 @@ unchanged and depends on the Bridge package, never the other way round.
 - **Page choice follows the Mode on screen**, not the State's Mode: idle and disconnected each
   start on their first Page (agenda, clock) whenever they come on screen, so the idle agenda
   returns after a Link loss. Disconnected has a second Page, now playing, as on the board ("Now
-  playing ›" or the arrow keys); its back button is labeled for idle ("‹ Tasks") but goes back to
-  the clock. Task rows, "Yes, start" and Pause/Resume are disabled unless the Link is live, and
-  "Pause for meeting" is hidden; in practice idle and after-meeting give way to the disconnected
-  clock as soon as the Link is not live, since nothing counts down there.
+  playing ›" or the arrow keys). A back link is named for the Page it returns to, which `Display`
+  gives as `Screen.back_to`: now playing reads "‹ Clock" when reached from the clock and "‹ Tasks"
+  from idle. The board labels both "‹ Tasks". Task rows, "Yes, start" and Pause/Resume are
+  disabled unless the Link is live, and "Pause for meeting" is hidden; in practice idle and
+  after-meeting give way to the disconnected clock as soon as the Link is not live, since nothing
+  counts down there.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
-  checked by hand.
+  checked by hand. The port is found by binding port 0 and closing the probe, so another process
+  could take it before NiceGUI binds it; that race is accepted. NiceGUI's native mode must know
+  the port before it starts (the window process opens that URL), and uvicorn exits the process on
+  a failed bind rather than raising, so a retry would mean wrapping `ui.run`; on a single-user
+  desktop the window is simply started again.
 - **The MQTT client is built on first use.** `aiomqtt.Client` binds itself to the running event
   loop when it is created and fails without one, and there is no loop until NiceGUI starts. So
   `cli.main` hands `DeskApp` a `LazyClient` that builds the real client on its first call, which

@@ -24,6 +24,7 @@ from heads_down.contract import (
     State,
     TimerKind,
     TimerStatus,
+    parse_command,
     parse_state,
 )
 from heads_down.mqtt import AioMqttClient, IncomingMessage, build_client
@@ -94,6 +95,7 @@ class Rig:
         self.bridge = FakeBridge()
         self.report: list[str] = []
         self.task: asyncio.Task[None] | None = None
+        self._probes = 0
         broker.clock = self.clock.now
 
     def client(self, client_id: str, will: Will) -> AioMqttClient:
@@ -117,7 +119,23 @@ class Rig:
         self.task = asyncio.create_task(
             sim_bridge.run_over_mqtt(self.bridge, client, self.clock, self.report.append)
         )
-        await until(lambda: BRIDGE_TOPIC.name in self.broker.retained)
+        assert await self.bridge_status() == b"online"
+
+    async def bridge_status(self) -> bytes:
+        """The Bridge status a client subscribing now receives: the retained one, or the next."""
+        self._probes += 1
+        will = Will("focus/desk/probe", "gone", qos=0, retain=False)
+        probe = self.client(f"probe-{self._probes}", will)
+        await probe.connect()
+        await probe.subscribe(BRIDGE_TOPIC.name, BRIDGE_TOPIC.qos)
+        async with asyncio.timeout(5):
+            status = (await anext(probe.messages())).payload
+        await probe.disconnect()
+        return status
+
+    def reported(self, what: str) -> list[str]:
+        """The JSON of each message the fake Bridge reported as `what` (`received`, `finished`)."""
+        return [line.removeprefix(f"{what} ") for line in self.report if line.startswith(what)]
 
     async def tick(self, seconds: float = 1) -> None:
         """Move time on, then give the network a moment to carry what that published."""
@@ -181,8 +199,7 @@ async def test_commands_from_a_display_move_the_fake_bridge(rig: Rig, display: D
     assert display.states()[-1].task == sim_bridge.SAMPLE_TASKS[1]
     await display.send(CommandName.PAUSE)
     await until(lambda: paused(display.states()[-1]))
-    assert rig.report[0].startswith("received ")
-    assert [c.command for c in rig.bridge.received] == [
+    assert [parse_command(line).command for line in rig.reported("received")] == [
         CommandName.START_POMODORO,
         CommandName.PAUSE,
     ]
@@ -202,8 +219,7 @@ async def test_finished_messages_are_kept_and_bad_payloads_ignored(
     await display.client.publish(FINISHED_TOPIC.name, record.to_json(), FINISHED_TOPIC.qos)
     await display.client.publish(COMMAND_TOPIC.name, "nonsense", COMMAND_TOPIC.qos)
     await until(lambda: len(rig.report) == 2)
-    assert rig.bridge.finished == [record]
-    assert rig.report[0].startswith("finished ")
+    assert rig.reported("finished") == [record.to_json()]
     assert rig.report[1].startswith(f"ignored a message on {COMMAND_TOPIC.name}")
 
 
@@ -230,7 +246,7 @@ async def test_offline_publishes_the_retained_status_and_goes_quiet(
     sim_bridge.console_line(rig.bridge, "link offline", rig.clock.now())
     await rig.tick()
     await until(lambda: display.on(BRIDGE_TOPIC.name)[-1] == b"offline")
-    assert rig.broker.retained[BRIDGE_TOPIC.name][0] == b"offline"
+    assert await rig.bridge_status() == b"offline"
     assert rig.broker.handle_http("GET", "/state", b"") == (503, "offline")
     heard = len(display.inbox)
     await rig.tick(HEARTBEAT_S * 3)
@@ -250,7 +266,7 @@ async def test_silent_keeps_the_status_online_but_sends_nothing(rig: Rig, displa
     await rig.tick(HEARTBEAT_S * 3)
     await asyncio.sleep(0.1)
     assert len(display.inbox) == heard
-    assert rig.broker.retained[BRIDGE_TOPIC.name][0] == b"online"
+    assert await rig.bridge_status() == b"online"
     assert rig.broker.handle_http("GET", "/state", b"") == (204, "")
 
     sim_bridge.console_line(rig.bridge, "link live", rig.clock.now())

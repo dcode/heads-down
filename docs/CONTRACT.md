@@ -115,9 +115,10 @@ Task that do not overlap (one may start the moment the other ends) are both reco
 
 `started_at` is when the countdown really began, not `ends_at` minus `duration_s`: pausing and
 resuming moves `ends_at`. The State carries no start time, so the display remembers it from the
-first State of a countdown (the same kind, Task and `duration_s` keeps it across a pause and
-resume). A display that first sees a countdown after a pause has no earlier start to remember and
-derives one from what that State says; the Bridge's overlap check tolerates that.
+first State of a countdown and keeps it across a pause and resume (see
+[When Finished is sent](#when-finished-is-sent)). A display that first sees a countdown after a
+pause has no earlier start to remember and derives one from what that State says; the Bridge's
+overlap check tolerates that.
 
 ## Display rules
 
@@ -201,10 +202,14 @@ A display sends Finished when, while the Link is not `live`, the State's running
 `ends_at <= now`, at most once per countdown (once per `ends_at`). `ended_at` is `ends_at`, not the
 moment it was noticed; `task_id` is the State's Task for a Pomodoro and null for a Break.
 
-`started_at` is remembered per countdown. A State with no timer forgets it. A State whose timer has
-the same `kind`, Task and `duration_s` as the previous State's keeps it. Otherwise it is derived
-from that State: `ends_at - duration_s` for a running timer, `now - (duration_s - remaining_s)` for
-a paused one.
+`started_at` is remembered per countdown. A State with no timer forgets it. A State carries on the
+previous State's countdown, and keeps its `started_at`, when its timer has the same `kind`, Task
+and `duration_s` and, as of its own `sent_at`, the same time to go (within 2 s, since
+`remaining_s` is whole seconds): `remaining_s` for a paused timer, `ends_at - sent_at` for a running
+one. That holds across a pause, a resume and a republish, but not for a new countdown of the same
+length on the same Task, such as back-to-back Pomodoros with no State in between. Otherwise it is
+derived from that State: `ends_at - duration_s` for a running timer,
+`now - (duration_s - remaining_s)` for a paused one.
 
 ## Decisions
 

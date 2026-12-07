@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from heads_down.contract import ContractError, parse_finished, parse_state
 from heads_down_desk.display import Countdown
+from heads_down_desk.files import write_json_atomically
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -77,7 +78,7 @@ def _decode(data: Any) -> Saved:  # noqa: ANN401 - parsed JSON of any shape
     return Saved(countdown, unsent)
 
 
-def _key(saved: Saved) -> Saved:
+def _without_sent_at(saved: Saved) -> Saved:
     """Return `saved` without the State's `sent_at`, which changes with every republish."""
     countdown = saved.countdown
     if countdown is None:
@@ -108,16 +109,13 @@ class SavedCountdown:
         except (OSError, ValueError, KeyError, TypeError, ContractError) as error:
             log.warning("ignoring the unreadable saved countdown in %s: %s", self._path, error)
             return Saved()
-        self._last = _key(saved)
+        self._last = _without_sent_at(saved)
         return saved
 
     def save(self, saved: Saved) -> None:
         """Write `saved` atomically, unless only the State's `sent_at` has changed."""
-        key = _key(saved)
-        if key == self._last:
+        compared = _without_sent_at(saved)
+        if compared == self._last:
             return
-        self._last = key
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".tmp")
-        partial.write_text(json.dumps(_encode(saved), indent=2) + "\n")
-        partial.replace(self._path)
+        self._last = compared
+        write_json_atomically(self._path, _encode(saved))

@@ -154,6 +154,26 @@ async def test_clicking_a_task_starts_a_pomodoro_on_it(
     assert command.sent_at == clock.now()
 
 
+async def test_a_task_that_left_the_list_before_the_click_landed_starts_nothing(
+    user: User,
+    bridge: FakeMqttClient,
+    broker: InMemoryBroker,
+    clock: FakeClock,
+    caplog: pytest.LogCaptureFixture,
+):
+    await publish_state(bridge, idle(clock, tasks=TASKS))
+    user.find(marker="forward").click()
+    row = user.find(marker="task-2")  # what the user's finger is on
+
+    await publish_state(bridge, idle(clock, tasks=TASKS[:1]))
+    row.click()
+    await settle()
+
+    assert commands(broker) == []
+    assert "Error" not in caplog.text
+    await user.should_see("Write the report")
+
+
 async def test_the_task_list_shows_five_tasks_at_most(
     user: User, bridge: FakeMqttClient, clock: FakeClock
 ):
@@ -285,3 +305,19 @@ async def test_the_disconnected_clock_leads_to_now_playing_and_back(
     await publish_state(bridge, idle(clock))
     await user.should_see("Tasks \u203a")
     await user.should_not_see("Low Light")
+
+
+async def test_now_playing_names_the_page_its_back_link_returns_to(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    user.find(marker="now-playing").click()
+    await user.should_see("\u2039 Clock")
+    await user.should_not_see("\u2039 Tasks")
+    user.find(marker="back").click()
+    await user.should_see("This screen updates as soon as the Bridge is back.")
+
+    await publish_state(bridge, idle(clock))
+    press(user, "ArrowRight")
+    press(user, "ArrowRight")
+    await user.should_see("\u2039 Tasks")
+    await user.should_not_see("\u2039 Clock")

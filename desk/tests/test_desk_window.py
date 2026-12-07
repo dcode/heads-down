@@ -1,6 +1,5 @@
 """The window: a scaled 1024 x 600 canvas, always-on-top, and a remembered size and position."""
 
-import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -41,11 +40,11 @@ def test_size_and_position_are_remembered_across_starts(tmp_path: Path):
     assert window_args(again)["y"] == 64
 
 
-def test_the_settings_file_is_plain_json(tmp_path: Path):
+def test_always_on_top_is_remembered_across_starts(tmp_path: Path):
     path = tmp_path / "desk-window.json"
     DeskWindow(path).toggle_on_top()
 
-    assert json.loads(path.read_text())["on_top"] is True
+    assert DeskWindow(path).on_top is True
 
 
 def test_always_on_top_is_remembered_and_applied(tmp_path: Path):
@@ -105,6 +104,17 @@ def test_a_settings_file_with_wrong_types_falls_back_to_defaults(tmp_path: Path)
 
     assert window.size == DEFAULT_SIZE
     assert window.on_top is False
+
+
+def test_a_settings_file_without_a_position_lets_the_system_place_the_window(tmp_path: Path):
+    path = tmp_path / "desk-window.json"
+    path.write_text('{"width": 800, "height": 497, "on_top": true}')
+
+    window = DeskWindow(path)
+
+    assert window.size == (800, 497)
+    assert window.position is None
+    assert window.on_top is True
 
 
 def test_saving_creates_the_settings_directory(tmp_path: Path):

@@ -21,7 +21,7 @@ from heads_down_desk.display import (
     Page,
     Screen,
 )
-from heads_down_desk.window import FIT_CSS, FIT_SCRIPT
+from heads_down_desk.window import BACKGROUND, CANVAS, FIT_CSS, FIT_SCRIPT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,11 +32,10 @@ if TYPE_CHECKING:
     from heads_down_desk.display import Slot
     from heads_down_desk.window import DeskWindow
 
-WIDTH = 1024
-HEIGHT = 600
+WIDTH, HEIGHT = CANVAS
 
 # The board's palette (display/ui.yaml).
-BG = "#0E1116"
+BG = BACKGROUND
 BG_OFFLINE = "#0B0D11"
 SURFACE = "#1A1F27"
 BORDER = "#39424F"
@@ -86,14 +85,19 @@ html, body {{ margin: 0; height: 100%; overflow: hidden; background: {BG}; }}
 
 CONTROL_LABELS = {CommandName.PAUSE: "Pause", CommandName.RESUME: "Resume"}
 CONTROL_ICONS = {CommandName.PAUSE: "pause", CommandName.RESUME: "play_arrow"}
+BACK_LABELS = {
+    Page.AGENDA: "\u2039 Agenda",
+    Page.TASKS: "\u2039 Tasks",
+    Page.DISCONNECTED: "\u2039 Clock",
+}
+"""What a back link says, named for the Page it returns to."""
 
 
 class Shown:
     """The current Screen, as properties NiceGUI elements bind to."""
 
     page = BindableProperty()
-    mode = BindableProperty()
-    countdown = BindableProperty()
+    time_left = BindableProperty()
     task = BindableProperty()
     control = BindableProperty()
     control_label = BindableProperty()
@@ -114,6 +118,7 @@ class Shown:
     slots = BindableProperty()
     now_y = BindableProperty()
     tasks = BindableProperty()
+    back_text = BindableProperty()
 
     def __init__(self) -> None:
         """Start on the disconnected Page, with the Link offline."""
@@ -123,8 +128,7 @@ class Shown:
         """Take a new Screen; bound elements update straight away."""
         control = screen.control or CommandName.PAUSE
         self.page = screen.page
-        self.mode = screen.mode
-        self.countdown = screen.countdown
+        self.time_left = screen.time_left
         self.task = screen.task
         self.control = control
         self.control_label = CONTROL_LABELS[control]
@@ -145,6 +149,7 @@ class Shown:
         self.slots = screen.slots
         self.now_y = screen.now_y
         self.tasks = screen.tasks
+        self.back_text = "" if screen.back_to is None else BACK_LABELS[screen.back_to]
 
 
 def _page(shown: Shown, page: Page) -> ui.element:
@@ -204,12 +209,19 @@ def _link_badge(shown: Shown) -> None:
         ui.label().bind_text_from(shown, "link_text")
 
 
-def _placeholder(shown: Shown, _desk: DeskApp) -> None:
-    with _page(shown, Page.PLACEHOLDER):
-        ui.label().classes("at").style(
-            f"left: 0; top: 260px; width: {WIDTH}px; text-align: center; font-size: 44px;"
-            " font-weight: 700"
-        ).bind_text_from(shown, "mode")
+def _ring(shown: Shown, color: str, caption: str, caption_color: str, *, marker: str) -> None:
+    """Draw a countdown's ring in `color`, the time left inside it and its caption below."""
+    ui.element("div").classes("at").style(
+        f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
+        f" border: 28px solid {color}; box-sizing: border-box"
+    )
+    ui.label().classes("at").mark(marker).style(
+        "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
+        " font-weight: 700; line-height: 1"
+    ).bind_text_from(shown, "time_left")
+    ui.label(caption).classes("at caption").style(
+        f"left: 56px; top: 366px; width: 440px; text-align: center; color: {caption_color}"
+    )
 
 
 def _focus(shown: Shown, desk: DeskApp) -> None:
@@ -217,17 +229,7 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
         await desk.send(shown.control)
 
     with _page(shown, Page.FOCUS):
-        ui.element("div").classes("at").style(
-            f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
-            f" border: 28px solid {FOCUS_RED}; box-sizing: border-box"
-        )
-        ui.label().classes("at").mark("countdown").style(
-            "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
-            " font-weight: 700; line-height: 1"
-        ).bind_text_from(shown, "countdown")
-        ui.label("FOCUS").classes("at caption").style(
-            "left: 56px; top: 366px; width: 440px; text-align: center"
-        )
+        _ring(shown, FOCUS_RED, "FOCUS", QUIET, marker="countdown")
         ui.label("WORKING ON").classes("at caption").style("left: 560px; top: 84px")
         ui.label().classes("at").mark("task").style(
             "left: 560px; top: 122px; width: 408px; font-size: 52px; font-weight: 700;"
@@ -279,17 +281,7 @@ def _break(shown: Shown, desk: DeskApp) -> None:
         await desk.send(CommandName.SKIP_BREAK)
 
     with _page(shown, Page.BREAK):
-        ui.element("div").classes("at").style(
-            f"left: 56px; top: 80px; width: 440px; height: 440px; border-radius: 50%;"
-            f" border: 28px solid {BREAK_GREEN}; box-sizing: border-box"
-        )
-        ui.label().classes("at").mark("break-countdown").style(
-            "left: 56px; top: 216px; width: 440px; text-align: center; font-size: 128px;"
-            " font-weight: 700; line-height: 1"
-        ).bind_text_from(shown, "countdown")
-        ui.label("BREAK").classes("at caption").style(
-            f"left: 56px; top: 366px; width: 440px; text-align: center; color: {BREAK_GREEN}"
-        )
+        _ring(shown, BREAK_GREEN, "BREAK", BREAK_GREEN, marker="break-countdown")
         ui.label("Stand up, stretch, refill your water.").classes("at").style(
             "left: 560px; top: 80px; width: 408px; font-size: 44px; font-weight: 700;"
             " line-height: 1.1"
@@ -478,20 +470,26 @@ def _now_look(now_y: int | None) -> tuple[str, str]:
     return "", f"left: 116px; top: {now_y - 7}px; width: 860px; height: 13px"
 
 
-def _footer(desk: DeskApp, page: Page, back: str, forward: str) -> None:
-    """Draw an idle Page's footer: where it sits among the idle Pages and the way to the others."""
+def _footer(shown: Shown, desk: DeskApp, page: Page, forward: str) -> None:
+    """Draw a multi-Page footer: where the Page sits among the idle Pages and the way to the others.
+
+    The back link is named for the Page it returns to, which depends on the Mode on screen.
+    """
     for index, each in enumerate(IDLE_PAGES):
         ui.element("div").classes("at").style(
             f"left: {488 + 18 * index}px; top: 554px; width: 12px; height: 12px;"
             f" border-radius: 50%; background: {INK if each is page else BORDER}"
         )
-    for text, step, side in ((back, -1, "left: 48px"), (forward, 1, "right: 48px")):
-        if text:
-            ui.button(text, on_click=lambda step=step: desk.turn(step), color=None).props(
-                "flat no-caps unelevated"
-            ).classes("at small").mark("back" if step < 0 else "forward").style(
-                f"{side}; top: 540px; height: 40px; color: {QUIET}"
-            )
+    link = "flat no-caps unelevated"
+    ui.button(on_click=lambda: desk.turn(-1), color=None).props(link).classes("at small").mark(
+        "back"
+    ).style(f"left: 48px; top: 540px; height: 40px; color: {QUIET}").bind_text_from(
+        shown, "back_text"
+    ).bind_visibility_from(shown, "back_text", backward=bool)
+    if forward:
+        ui.button(forward, on_click=lambda: desk.turn(1), color=None).props(link).classes(
+            "at small"
+        ).mark("forward").style(f"right: 48px; top: 540px; height: 40px; color: {QUIET}")
 
 
 def _agenda(shown: Shown, desk: DeskApp) -> None:
@@ -547,13 +545,15 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f" background: {color}"
             )
             ui.label(text).classes("at small").style(f"left: {left + 22}px; top: 546px")
-        _footer(desk, Page.AGENDA, "", "Tasks \u203a")
+        _footer(shown, desk, Page.AGENDA, "Tasks \u203a")
 
 
 def _tasks(shown: Shown, desk: DeskApp) -> None:
     async def start(index: int) -> None:
-        # A row is visible only while its Task is listed, so it can only be clicked then.
-        await desk.send(CommandName.START_POMODORO, shown.tasks[index].id)
+        # The list can shrink between the row being drawn and the click arriving.
+        task = _nth(shown.tasks, index)
+        if task is not None:
+            await desk.send(CommandName.START_POMODORO, task.id)
 
     with _page(shown, Page.TASKS):
         ui.label("Today's tasks").classes("at h32").style("left: 48px; top: 30px")
@@ -589,7 +589,7 @@ def _tasks(shown: Shown, desk: DeskApp) -> None:
                     f"left: 862px; top: 10px; width: 54px; height: 54px; border-radius: 50%;"
                     f" background: {RED_TINT}; color: {FOCUS_RED}; line-height: 54px"
                 )
-        _footer(desk, Page.TASKS, "\u2039 Agenda", "Now playing \u203a")
+        _footer(shown, desk, Page.TASKS, "Now playing \u203a")
 
 
 def _now_playing(shown: Shown, desk: DeskApp) -> None:
@@ -661,7 +661,7 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
             f" background: linear-gradient(to right, {INK_SOFT} 65%, {TRACK} 65%)"
         )
         ui.label("65").classes("at small").style("right: 48px; top: 492px")
-        _footer(desk, Page.NOW_PLAYING, "\u2039 Tasks", "")
+        _footer(shown, desk, Page.NOW_PLAYING, "")
 
 
 KEY_STEPS = {"ArrowLeft": -1, "ArrowRight": 1}
@@ -676,7 +676,6 @@ def _on_key(desk: DeskApp, event: KeyEventArguments) -> None:
 
 PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (
     _disconnected,
-    _placeholder,
     _focus,
     _break,
     _meeting_soon,
