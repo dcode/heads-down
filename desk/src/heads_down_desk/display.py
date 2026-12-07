@@ -255,14 +255,20 @@ def agenda_screen(state: State, page: Page, now: datetime) -> Screen:
     )
 
 
+def local_minute(text: str) -> datetime:
+    """Return a Meeting's local `YYYY-MM-DDTHH:MM` as an aware time in the machine's zone."""
+    return datetime.strptime(text, LOCAL_MINUTE).astimezone()
+
+
 def meeting_time(meeting: MeetingRef) -> str:
     """Return a Meeting's local start and end, `HH:MM`, joined by an en dash as on the board."""
-    return f"{meeting.start[11:]} \N{EN DASH} {meeting.end[11:]}"
+    start, end = local_minute(meeting.start), local_minute(meeting.end)
+    return f"{start:%H:%M} \N{EN DASH} {end:%H:%M}"
 
 
 def seconds_until(meeting: MeetingRef, now: datetime) -> int:
     """Return whole seconds from `now` to a Meeting's local start, never below zero."""
-    start = datetime.strptime(meeting.start, LOCAL_MINUTE).astimezone()
+    start = local_minute(meeting.start)
     return max(0, math.ceil((start - now).total_seconds()))
 
 

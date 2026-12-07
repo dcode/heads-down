@@ -86,6 +86,12 @@ Last updated: 2026-12-07
       one, the window), the app in the architecture diagrams, and `hatch run screenshots desk`,
       which captures every Page and two Link-not-live screens from the real app over MQTT in a
       headless browser
+- [x] Desktop app code-review fixes (#17): a window file without a position no longer stops the
+      app; a Task that left the list before the click landed starts nothing; back-to-back
+      Pomodoros on one Task each get their own `started_at` (contract rule tightened); the fake
+      broker clears a retained message on an empty retained one; now playing's back link reads
+      "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
+      the unreachable placeholder Page and unclear names cleaned up
 
 ## Confirm against the real thing
 
