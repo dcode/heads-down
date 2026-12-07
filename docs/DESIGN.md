@@ -253,7 +253,9 @@ unchanged and depends on the Bridge package, never the other way round.
   "Pomodoro paused:" with its time left; "Pause for meeting" (a `pause` Command) appears only for
   a running one, and "Not now" sends `not_now`. After-meeting offers "Yes, start"
   (`start_pomodoro` on the offered Task) only when the State has one, else shows "Nothing
-  queued"; "No, show agenda" sends `dismiss`.
+  queued"; "No, show agenda" sends `dismiss`. Its "25 min focus" line is fixed text mirroring the
+  board: an after-meeting State has no timer and the contract carries no Pomodoro length, so the
+  app cannot know a length set differently in TaskNotes.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
   QoS and retain rules. Pause, Resume and `start_pomodoro` are disabled on screen and dropped by
   `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and `not_now` go out whenever
@@ -317,7 +319,11 @@ unchanged and depends on the Bridge package, never the other way round.
   counts down there.
 - **The window.** `heads-down-desk` loads the settings, then runs NiceGUI with its web server on
   `127.0.0.1` and a free port. The window itself runs in a separate process (pywebview) and is
-  checked by hand.
+  checked by hand. The port is found by binding port 0 and closing the probe, so another process
+  could take it before NiceGUI binds it; that race is accepted. NiceGUI's native mode must know
+  the port before it starts (the window process opens that URL), and uvicorn exits the process on
+  a failed bind rather than raising, so a retry would mean wrapping `ui.run`; on a single-user
+  desktop the window is simply started again.
 - **The MQTT client is built on first use.** `aiomqtt.Client` binds itself to the running event
   loop when it is created and fails without one, and there is no loop until NiceGUI starts. So
   `cli.main` hands `DeskApp` a `LazyClient` that builds the real client on its first call, which
