@@ -1,3 +1,3 @@
 """heads-down: a heads-up display for heads-down work."""
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

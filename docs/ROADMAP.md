@@ -7,8 +7,9 @@ Last updated: 2026-12-07
 
 ## Where things stand
 
-- **Version:** 0.4.0, tagged `v0.4.0` (Break, Meeting break-in, after-meeting, Link indicator and
-  reconciliation). The minor version is bumped when an independent, working feature is completed.
+- **Version:** 0.5.0, tagged `v0.5.0` (the desktop display app, a multi-client fake broker, the
+  fake Bridge over MQTT, and recording an offline Pomodoro once across displays).
+  The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) is feature-complete
   and documented: it shows the focus, Break, meeting-soon, after-meeting and idle Pages, judges
