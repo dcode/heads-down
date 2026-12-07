@@ -58,6 +58,9 @@ exclude = ["src/heads_down/sim.py", "src/heads_down/sim_bridge.py", "src/heads_d
 [tool.hatch.envs.default]
 installer = "uv"
 dependency-groups = ["dev"]
+# Hatch does not read uv workspace sources: install the app (`desk/`) from the
+# checkout, not from the package index.
+workspace.members = ["desk"]
 
 [tool.hatch.envs.default.scripts]
 types = "ty check {args}"
