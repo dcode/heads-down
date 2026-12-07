@@ -38,6 +38,10 @@ the printed `[mqtt]` table, with `username = "desk"`. The fake broker accepts an
 the app still reads `desk-mqtt-password` from the keychain, so set it to anything once. The
 ESPHome simulator (`hatch run sim`) can run at the same time as a third display.
 
+For UI work with no vault, run the fake Bridge over MQTT instead of the real one
+(`hatch run sim-bridge --mqtt`, see [display/README.md](../display/README.md)) and force a Mode
+with `mode focus` at its prompt.
+
 ## Tests
 
 The tests in `desk/tests` run with the rest of the suite (`uv run pytest` at the root) and drive

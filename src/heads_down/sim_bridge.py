@@ -1,19 +1,24 @@
-"""A fake Bridge that drives the display simulator, for developing the UI without a real Bridge.
+"""A fake Bridge that drives a display, for developing the UI without a real Bridge or vault.
 
-ESPHome's ``host`` platform has no ``mqtt`` component (see DESIGN.md), so the simulator talks to
-this process over plain HTTP on the loopback interface instead of MQTT. The messages are still the
-contract's: ``GET /state`` returns a State (see ``docs/CONTRACT.md``) and ``POST /command`` takes a
-Command. The real board uses MQTT; only the transport differs.
+ESPHome's ``host`` platform has no ``mqtt`` component (see DESIGN.md), so by default the simulator
+talks to this process over plain HTTP on the loopback interface instead of MQTT. The messages are
+still the contract's: ``GET /state`` returns a State (see ``docs/CONTRACT.md``) and
+``POST /command`` takes a Command.
+
+With ``--mqtt`` it is an MQTT client instead, like the real Bridge: it connects to a broker (by
+default the fake broker, ``hatch run sim-broker``), publishes the retained status and State and the
+heartbeat, and takes Commands and Finished messages. Any MQTT display can use it, and the
+simulator still reads the same State over the fake broker's HTTP side.
 
 Usage::
 
-    uv run heads-down-sim-bridge                 # serve on 127.0.0.1:8766, start idle
-    uv run heads-down-sim-bridge --mode focus    # start in another Mode
+    hatch run sim-bridge                  # serve on 127.0.0.1:8766, start idle
+    hatch run sim-bridge --mode focus     # start in another Mode
+    hatch run sim-bridge --mqtt           # publish on the fake broker instead
 
 While it runs, type ``mode focus`` (or any Mode name) to force a Mode, and ``link offline`` or
 ``link silent`` to make the display see a Link loss (``link live`` restores it).
-Taps in the simulator arrive as Commands and move the fake Bridge through the Modes the way the
-real one will.
+Commands from a display move the fake Bridge through the Modes the way the real one does.
 """
 
 import argparse
@@ -23,10 +28,21 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from heads_down.bridge import OFFLINE_WILL, Clock, MqttClient, SystemClock
+from heads_down.config import MqttConfig
 from heads_down.contract import (
+    BRIDGE_OFFLINE,
+    BRIDGE_ONLINE,
+    BRIDGE_TOPIC,
+    COMMAND_TOPIC,
+    FINISHED_TOPIC,
+    HEARTBEAT_S,
+    HEARTBEAT_TOPIC,
+    KEEPALIVE_S,
+    STATE_TOPIC,
     AgendaItem,
     AgendaKind,
     Command,
@@ -43,15 +59,24 @@ from heads_down.contract import (
     parse_command,
     parse_finished,
 )
+from heads_down.mqtt import build_client
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8766
 """Not 8765: the real Bridge listens there for TaskNotes webhooks."""
+MQTT_PORT = 8883
+CERT_DIR = Path("~/.config/heads-down/sim")
+"""Where the fake broker keeps its throwaway CA and server certificate."""
+BROKER_HOST = "localhost"
+"""The fake broker's certificate names ``localhost``."""
+CLIENT_ID = "heads-down-sim-bridge"
 POMODORO_S = 1500
 BREAK_S = 300
 MEETING_LEAD_S = 300
 MEETING_LENGTH_S = 1800
 EXIT_INTERRUPTED = 130
+TICK_S = 1
+"""How often the fake Bridge on MQTT checks for a changed State or outage."""
 CONSOLE_WORDS = 2
 """Words in a console command such as ``mode focus``."""
 REQUEST_LINE_WORDS = 2
@@ -276,6 +301,105 @@ def console_line(bridge: FakeBridge, line: str, now: datetime) -> str:
     )
 
 
+class _OverMqtt:
+    """Publishes a fake Bridge's State and Link signals on MQTT and feeds it what displays send."""
+
+    def __init__(
+        self, bridge: FakeBridge, client: MqttClient, clock: Clock, report: Callable[[str], None]
+    ) -> None:
+        self.bridge = bridge
+        self.client = client
+        self.clock = clock
+        self.report = report
+        self._offline: bool | None = None
+        self._sent: str | None = None
+        self._beat: datetime | None = None
+
+    async def sync(self, *, republish: bool = False) -> None:
+        """Bring the broker up to date with the fake Bridge and its outage.
+
+        Args:
+            republish: Publish the State even if it has not changed, as the real Bridge does after
+                every Command.
+        """
+        offline = self.bridge.outage is Outage.OFFLINE
+        if offline != self._offline:
+            status = BRIDGE_OFFLINE if offline else BRIDGE_ONLINE
+            await self.client.publish(
+                BRIDGE_TOPIC.name, status, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain
+            )
+            self._offline = offline
+        if self.bridge.outage is not Outage.LIVE:
+            self._beat = None  # back on the air: State and a heartbeat at once
+            return
+        now = self.clock.now()
+        beat = self._beat is None or (now - self._beat).total_seconds() >= HEARTBEAT_S
+        state = self.bridge.state(now).to_json()
+        if beat or republish or state != self._sent:
+            await self.client.publish(
+                STATE_TOPIC.name, state, STATE_TOPIC.qos, retain=STATE_TOPIC.retain
+            )
+            self._sent = state
+        if beat:
+            await self.client.publish(
+                HEARTBEAT_TOPIC.name, now.isoformat(), HEARTBEAT_TOPIC.qos, retain=False
+            )
+            self._beat = now
+
+    async def tick(self) -> None:
+        """Sync once a second, so console changes and expiring countdowns go out promptly."""
+        while True:
+            await self.sync()
+            await self.clock.sleep(TICK_S)
+
+    async def receive(self) -> None:
+        """Apply each Command and keep each Finished message, as ``POST`` does over HTTP."""
+        async for message in self.client.messages():
+            try:
+                if message.topic == COMMAND_TOPIC.name:
+                    command = parse_command(message.payload)
+                    self.bridge.apply(command, self.clock.now())
+                    self.report(f"received {command.to_json()}")
+                    await self.sync(republish=True)
+                else:
+                    record = parse_finished(message.payload)
+                    self.bridge.finished.append(record)
+                    self.report(f"finished {record.to_json()}")
+            except ContractError as error:
+                self.report(f"ignored a message on {message.topic}: {error}")
+
+
+async def run_over_mqtt(
+    bridge: FakeBridge, client: MqttClient, clock: Clock, report: Callable[[str], None] = print
+) -> None:
+    """Drive displays over MQTT the way the real Bridge does, until cancelled.
+
+    The fake Bridge announces ``online`` (retained), publishes its State (retained) whenever it
+    changes and with every heartbeat, and takes Commands and Finished messages. Its ``outage``
+    works as on HTTP: ``offline`` publishes the retained ``offline`` status, ``silent`` stops the
+    State and heartbeats, and ``live`` brings both back.
+
+    Args:
+        bridge: The fake Bridge to publish and to feed.
+        client: An unconnected client whose last will is the retained ``offline`` status.
+        clock: The time source.
+        report: Where to say what arrived.
+    """
+    over = _OverMqtt(bridge, client, clock, report)
+    await client.connect()
+    try:
+        await client.subscribe(COMMAND_TOPIC.name, COMMAND_TOPIC.qos)
+        await client.subscribe(FINISHED_TOPIC.name, FINISHED_TOPIC.qos)
+        async with asyncio.TaskGroup() as group:
+            group.create_task(over.tick())
+            group.create_task(over.receive())
+    finally:
+        await client.publish(
+            BRIDGE_TOPIC.name, BRIDGE_OFFLINE, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain
+        )
+        await client.disconnect()
+
+
 def _get_state(bridge: FakeBridge, now: datetime) -> tuple[int, str]:
     if bridge.outage is Outage.OFFLINE:
         return 503, "offline"
@@ -379,6 +503,10 @@ class Options:
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     mode: Mode = Mode.IDLE
+    mqtt: bool = False
+    broker_host: str = BROKER_HOST
+    broker_port: int = MQTT_PORT
+    ca_file: Path = CERT_DIR / "ca.pem"
 
 
 type Runner = Callable[[Options], Awaitable[None]]
@@ -388,7 +516,7 @@ def parse_args(argv: Sequence[str]) -> Options:
     """Parse the command line."""
     parser = argparse.ArgumentParser(
         prog="heads-down-sim-bridge",
-        description="A fake Bridge that drives the display simulator over local HTTP.",
+        description="A fake Bridge that drives a display over local HTTP or over MQTT.",
     )
     parser.add_argument("--host", default=DEFAULT_HOST, help="address to listen on")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="port to listen on")
@@ -399,12 +527,43 @@ def parse_args(argv: Sequence[str]) -> Options:
         choices=list(Mode),
         help="the Mode to start in",
     )
+    parser.add_argument(
+        "--mqtt",
+        action="store_true",
+        help="publish on an MQTT broker (by default the fake broker) instead of serving HTTP",
+    )
+    parser.add_argument("--broker-host", default=BROKER_HOST, help="the broker to connect to")
+    parser.add_argument("--broker-port", type=int, default=MQTT_PORT, help="the broker's port")
+    parser.add_argument(
+        "--ca-file", type=Path, default=CERT_DIR / "ca.pem", help="the CA that signed the broker"
+    )
     parsed = parser.parse_args(list(argv))
-    return Options(str(parsed.host), int(parsed.port), Mode(parsed.mode))
+    return Options(
+        str(parsed.host),
+        int(parsed.port),
+        Mode(parsed.mode),
+        mqtt=bool(parsed.mqtt),
+        broker_host=str(parsed.broker_host),
+        broker_port=int(parsed.broker_port),
+        ca_file=Path(parsed.ca_file),
+    )
+
+
+def mqtt_config(options: Options) -> MqttConfig:
+    """The broker settings for ``--mqtt``. Any user name and password do for the fake broker."""
+    return MqttConfig(
+        host=options.broker_host,
+        port=options.broker_port,
+        username="sim-bridge",
+        password="sim-bridge",  # noqa: S106 - the fake broker accepts any password
+        ca_file=options.ca_file.expanduser(),
+        client_id=CLIENT_ID,
+        keepalive_s=KEEPALIVE_S,
+    )
 
 
 async def run(options: Options) -> None:  # pragma: no cover - sockets and stdin, checked by hand
-    """Listen for the simulator and read console lines until interrupted."""
+    """Serve the display over HTTP or MQTT and read console lines until interrupted."""
 
     def now() -> datetime:
         return datetime.now(UTC)
@@ -412,26 +571,35 @@ async def run(options: Options) -> None:  # pragma: no cover - sockets and stdin
     bridge = FakeBridge()
     bridge.set_mode(options.mode, now())
 
-    async def on_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await serve_connection(bridge, now, reader, writer)
+    def answer(method: str, path: str, body: bytes) -> tuple[int, str]:
+        reply = handle(bridge, method, path, body, now())
         for command in bridge.received:
             print(f"received {command.to_json()}", flush=True)
         bridge.received.clear()
         for record in bridge.finished:
             print(f"finished {record.to_json()}", flush=True)
         bridge.finished.clear()
+        return reply
 
-    server = await asyncio.start_server(on_connect, options.host, options.port)
-    print(
-        f"fake Bridge on http://{options.host}:{options.port}; "
-        "type 'mode <name>' or 'link <live|offline|silent>'",
-        flush=True,
-    )
-    async with server:
-        while line := await asyncio.to_thread(sys.stdin.readline):
-            if reply := console_line(bridge, line, now()):
-                print(reply, flush=True)
-        await server.serve_forever()  # stdin closed (a script or background run): keep serving
+    if options.mqtt:
+        client = build_client(mqtt_config(options), OFFLINE_WILL)
+        where = f"mqtts://{options.broker_host}:{options.broker_port}"
+        serving = asyncio.create_task(run_over_mqtt(bridge, client, SystemClock()))
+    else:
+        server = await serve_http(answer, options.host, options.port)
+        where = f"http://{options.host}:{options.port}"
+        serving = asyncio.create_task(server.serve_forever())
+
+    def stopped(task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            print(f"fake Bridge stopped: {error!r}; press Ctrl-C", flush=True)
+
+    serving.add_done_callback(stopped)
+    print(f"fake Bridge on {where}; type 'mode <name>' or 'link <live|offline|silent>'", flush=True)
+    while line := await asyncio.to_thread(sys.stdin.readline):
+        if reply := console_line(bridge, line, now()):
+            print(reply, flush=True)
+    await serving  # stdin closed (a script or background run): keep serving
 
 
 def main(argv: Sequence[str] | None = None, *, runner: Runner = run) -> int:

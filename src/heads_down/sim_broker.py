@@ -38,10 +38,8 @@ from heads_down.contract import (
     parse_command,
     parse_finished,
 )
-from heads_down.sim_bridge import DEFAULT_HOST, DEFAULT_PORT, serve_http
+from heads_down.sim_bridge import CERT_DIR, DEFAULT_HOST, DEFAULT_PORT, MQTT_PORT, serve_http
 
-MQTT_PORT = 8883
-CERT_DIR = Path("~/.config/heads-down/sim")
 SILENT_AFTER = timedelta(seconds=HEARTBEAT_S * 1.5)
 """No message from the Bridge for this long means the display should hear nothing."""
 

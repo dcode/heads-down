@@ -44,6 +44,8 @@ Last updated: 2026-12-07
       the display's Skip break button is wired, so #13's follow-up on it is done
 - [x] An offline Pomodoro reported by two displays is recorded once: an overlapping `heads-down:`
       entry on the Task note covers the interval (#19)
+- [x] Fake Bridge over MQTT (`hatch run sim-bridge --mqtt`): drives an MQTT display through the
+      fake broker with no vault, with `mode` and `link offline|silent|live` (#26, part of #17)
 - [x] Desktop app skeleton (#20, part of #17): the `heads-down-desk` workspace package in `desk/`
       (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
       id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
@@ -84,7 +86,7 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 
 1. Desktop app (#17): idle Pages (#21), Break and Meeting Modes (#22), Link and disconnected
    behavior (#23), offline Finished messages that survive a restart (#24), the resizable,
-   always-on-top window (#25), the fake Bridge over MQTT (#26) and docs (#27).
+   always-on-top window (#25) and docs (#27).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.

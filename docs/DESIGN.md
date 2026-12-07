@@ -76,6 +76,15 @@ on a fake Bridge (`python -m heads_down.sim_bridge`, `src/heads_down/sim_bridge.
 contract's exact JSON. `device.yaml` will wire the same two hooks to MQTT. A real Bridge can drive
 the simulator through the fake broker described at the end of this document.
 
+For displays that speak MQTT, the fake Bridge also runs as an MQTT client (`--mqtt`, connecting to
+the fake broker by default). It publishes like the real Bridge (retained `online` with an `offline`
+last will, the retained State on change and with every heartbeat) and checks once a second for a
+changed State or a console change, so a forced Mode or an expired countdown goes out promptly.
+Its `link offline` publishes the retained `offline` status and `link silent` stops the State and
+heartbeats, which is what a display sees when the Bridge's status says so or it falls quiet. It
+applies Commands without the real Bridge's staleness check, as over HTTP. The simulator keeps
+reading the same State through the fake broker's HTTP side.
+
 The simulator maps the poll onto the Link as follows: a 200 answer is a State and a heartbeat
 (`live`), 503 stands for the retained status topic saying `offline`, 204 is silence (no State or
 heartbeat, so `stale` after the 30 s timeout) and a failed request is the display's own broker
