@@ -107,6 +107,17 @@ def test_a_settings_file_with_wrong_types_falls_back_to_defaults(tmp_path: Path)
     assert window.on_top is False
 
 
+def test_a_settings_file_without_a_position_lets_the_system_place_the_window(tmp_path: Path):
+    path = tmp_path / "desk-window.json"
+    path.write_text('{"width": 800, "height": 497, "on_top": true}')
+
+    window = DeskWindow(path)
+
+    assert window.size == (800, 497)
+    assert window.position is None
+    assert window.on_top is True
+
+
 def test_saving_creates_the_settings_directory(tmp_path: Path):
     path = tmp_path / "missing" / "desk-window.json"
 

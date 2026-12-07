@@ -96,7 +96,7 @@ def _read(path: Path) -> Placement:
     if not valid:
         log.warning("ignoring window settings of the wrong shape in %s", path)
         return Placement()
-    return Placement(data["width"], data["height"], data["x"], data["y"], data["on_top"])
+    return Placement(data["width"], data["height"], data.get("x"), data.get("y"), data["on_top"])
 
 
 class DeskWindow:
