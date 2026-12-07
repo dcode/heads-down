@@ -11,22 +11,19 @@ counting down. The rules are in docs/CONTRACT.md under "Display rules".
 
 import math
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import TYPE_CHECKING
 
 from heads_down.contract import (
     STALENESS_TIMEOUT_S,
     CommandName,
+    MeetingRef,
     Mode,
     State,
     TaskRef,
     Timer,
     TimerStatus,
 )
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 
 class Link(StrEnum):
@@ -57,6 +54,12 @@ class Page(StrEnum):
     """A Pomodoro: the countdown, the Task and Pause or Resume."""
     PLACEHOLDER = "placeholder"
     """A Mode this app does not draw yet; its name is shown."""
+    BREAK = "break"
+    """A Break: its countdown, the next Task and, when allowed, Skip break."""
+    MEETING_SOON = "meeting-soon"
+    """The Break-in before a Meeting: the Meeting, time to it and any Pomodoro carried along."""
+    AFTER_MEETING = "after-meeting"
+    """After a Meeting: a new Pomodoro on the Task on offer, or back to the agenda."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +76,13 @@ class Screen:
             `NEEDS_LIVE` are disabled.
         clock: Local time as `HH:MM`, for the disconnected Page.
         date: Local date such as `Monday, Jan 5`, for the disconnected Page.
+        skip_break: Whether the Break Page offers Skip break.
+        meeting: The Meeting's title.
+        meeting_time: The Meeting's local start and end, `HH:MM`, joined by an en dash.
+        starts_in: Time to the Meeting's start as `m:ss`, never below `0:00`.
+        carried: The line about a Pomodoro carried into meeting-soon, empty when there is none.
+        pause_for_meeting: Whether meeting-soon offers to pause a running Pomodoro.
+        offer: The id of the Task after-meeting offers to start, `None` when nothing is queued.
     """
 
     page: Page
@@ -83,6 +93,17 @@ class Screen:
     link: Link = Link.LIVE
     clock: str = ""
     date: str = ""
+    skip_break: bool = False
+    meeting: str = ""
+    meeting_time: str = ""
+    starts_in: str = ""
+    carried: str = ""
+    pause_for_meeting: bool = False
+    offer: str | None = None
+
+
+LOCAL_MINUTE = "%Y-%m-%dT%H:%M"
+"""The contract's local wall-clock format for a Meeting's start and end."""
 
 
 def clock_text(seconds: int) -> str:
@@ -96,6 +117,25 @@ def seconds_left(timer: Timer, now: datetime) -> int:
     if timer.ends_at is None:
         return timer.remaining_s or 0
     return max(0, math.ceil((timer.ends_at - now).total_seconds()))
+
+
+def meeting_time(meeting: MeetingRef) -> str:
+    """Return a Meeting's local start and end, `HH:MM`, joined by an en dash as on the board."""
+    return f"{meeting.start[11:]} \N{EN DASH} {meeting.end[11:]}"
+
+
+def seconds_until(meeting: MeetingRef, now: datetime) -> int:
+    """Return whole seconds from `now` to a Meeting's local start, never below zero."""
+    start = datetime.strptime(meeting.start, LOCAL_MINUTE).astimezone()
+    return max(0, math.ceil((start - now).total_seconds()))
+
+
+def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> str:
+    if timer is None:
+        return ""
+    status = "running" if timer.status is TimerStatus.RUNNING else "paused"
+    title = f": {task.title}" if task else ""
+    return f"Pomodoro {status}{title} · {clock_text(seconds_left(timer, now))} left"
 
 
 class Display:
@@ -189,6 +229,34 @@ class Display:
                     countdown=clock_text(seconds_left(timer, now)),
                     task=task.title,
                     control=CommandName.PAUSE if running else CommandName.RESUME,
+                )
+            case State(mode=Mode.BREAK, timer=Timer() as timer):
+                return Screen(
+                    Page.BREAK,
+                    mode=Mode.BREAK.value,
+                    countdown=clock_text(seconds_left(timer, now)),
+                    task=state.task.title if state.task else "",
+                    skip_break=state.skip_break_allowed,
+                )
+            case State(mode=Mode.MEETING_SOON, meeting=MeetingRef() as meeting, timer=timer):
+                return Screen(
+                    Page.MEETING_SOON,
+                    mode=Mode.MEETING_SOON.value,
+                    meeting=meeting.title,
+                    meeting_time=meeting_time(meeting),
+                    starts_in=clock_text(seconds_until(meeting, now)),
+                    carried=_carried(timer, state.task, now),
+                    pause_for_meeting=link is Link.LIVE
+                    and timer is not None
+                    and timer.status is TimerStatus.RUNNING,
+                )
+            case State(mode=Mode.AFTER_MEETING, meeting=MeetingRef() as meeting, task=task):
+                return Screen(
+                    Page.AFTER_MEETING,
+                    mode=Mode.AFTER_MEETING.value,
+                    meeting=meeting.title,
+                    task=task.title if task else "",
+                    offer=task.id if task else None,
                 )
             case _:
                 return Screen(Page.PLACEHOLDER, mode=state.mode.value)

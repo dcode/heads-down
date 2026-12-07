@@ -131,6 +131,15 @@ async def heartbeat(bridge: FakeMqttClient) -> None:
     await settle()
 
 
+async def advance_live(bridge: FakeMqttClient, clock: FakeClock, seconds: int) -> None:
+    """Move time on while the Bridge heartbeats every 10 s, so the Link stays live."""
+    while seconds > 0:
+        step = min(10, seconds)
+        await clock.advance(step)
+        await heartbeat(bridge)
+        seconds -= step
+
+
 async def bridge_status(bridge: FakeMqttClient, status: str) -> None:
     """Publish the retained Bridge status (`online` or `offline`), then let the app take it in."""
     await bridge.publish(BRIDGE_TOPIC.name, status, BRIDGE_TOPIC.qos, retain=BRIDGE_TOPIC.retain)

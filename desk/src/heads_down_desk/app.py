@@ -76,12 +76,16 @@ class DeskApp:
             group.create_task(self._stay_connected())
             group.create_task(self._tick())
 
-    async def send(self, command: CommandName) -> None:
+    async def send(self, command: CommandName, task_id: str | None = None) -> None:
         """Publish a Command for the Bridge.
 
         Pause, Resume and `start_pomodoro` are dropped unless the Link is live. Any Command is
         dropped, with a warning, while the broker connection is down; it would be stale by the
         time it arrived.
+
+        Args:
+            command: The Command.
+            task_id: The Task to start, for `start_pomodoro` only.
         """
         now = self._clock.now()
         if command in NEEDS_LIVE and self._display.link(now) is not Link.LIVE:
@@ -90,7 +94,7 @@ class DeskApp:
         try:
             await self._client.publish(
                 COMMAND_TOPIC.name,
-                Command(command, now).to_json(),
+                Command(command, now, task_id).to_json(),
                 COMMAND_TOPIC.qos,
                 retain=COMMAND_TOPIC.retain,
             )
