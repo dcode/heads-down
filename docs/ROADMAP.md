@@ -11,7 +11,7 @@ Last updated: 2026-12-07
   reconciliation). The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) shows the
-  focus, Break, meeting-soon and after-meeting Pages so far. Nothing has run against a real
+  focus, Break, meeting-soon, after-meeting and idle Pages so far. Nothing has run against a real
   TaskNotes, broker or board yet: see "Confirm against the real thing". The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
@@ -50,6 +50,9 @@ Last updated: 2026-12-07
       (NiceGUI, ADR 0004) reads `desk.toml` and `desk-mqtt-password`, connects under its own client
       id and shows the focus Page with a local countdown, Pause and Resume. Tests drive it through
       NiceGUI's simulated user with the harness broker and fake clock
+- [x] Desktop app idle Pages (#21, part of #17): the agenda with a now line, today's Tasks (click
+      one to send `start_pomodoro`) and a sample now-playing Page, switched by footer links or the
+      Left and Right arrow keys
 - [x] Desktop app Break, meeting-soon and after-meeting Pages (#22, part of #17): Break countdown
       with the next Task and Skip break when allowed; meeting-soon countdown, carried Pomodoro,
       "Pause for meeting" and "Not now"; after-meeting "Yes, start" and "No, show agenda"
@@ -70,6 +73,10 @@ environment. Give the exact command to run, and tick each one when it is checked
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
       from the window. Checked so far only headless: the page served on loopback, and the app's
       MQTT client against the fake broker over TLS.
+- [ ] The desktop app's idle Pages look like the board's (compare with
+      `docs/site/assets/screenshots/idle-*.png`): with the fake Bridge over MQTT, `mode idle`, then
+      check the agenda's slot positions and now line, click a Task, and move between the Pages
+      with the footer links and the arrow keys. The tests check content, not pixels.
 - [ ] The desktop app's Break, meeting-soon and after-meeting Pages look like the board's: with the
       fake broker and `hatch run sim-bridge --mqtt`, run the app and type `mode break`, `mode
       meeting-soon` and `mode after-meeting`, compared with `docs/site/assets/screenshots/`.
@@ -90,7 +97,7 @@ environment. Give the exact command to run, and tick each one when it is checked
 
 Tracked as sub-issues of #1 and of #17 (the desktop app).
 
-1. Desktop app (#17): idle Pages (#21), Break and Meeting Modes (#22), Link and disconnected
+1. Desktop app (#17): Link and disconnected
    behavior (#23), offline Finished messages that survive a restart (#24), the resizable,
    always-on-top window (#25) and docs (#27).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
