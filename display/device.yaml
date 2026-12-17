@@ -7,8 +7,8 @@
 #   uvx --python 3.13 --from esphome==2026.11.2 --overrides esphome-overrides.txt \
 #     esphome run device.yaml
 #
-# Audio: the ES8311 codec and the amplifier (GPIO53) play timer cues through `rtttl`. The microphone
-# (ES7210) is left out.
+# Audio: the ES8311 codec and the amplifier (GPIO53) play timer cues through `rtttl`; the amplifier
+# is on only while a cue plays. The microphone (ES7210) is left out.
 
 substitutions:
   # Which way up the panel is mounted; the touch transform below matches 180.
@@ -123,7 +123,8 @@ switch:
   - platform: gpio
     id: amplifier
     pin: GPIO53
-    restore_mode: ALWAYS_ON
+    # Off between cues; `play_cue` switches it on only once I2S is running (see below).
+    restore_mode: ALWAYS_OFF
 
 i2s_audio:
   - id: audio_bus
@@ -153,6 +154,8 @@ rtttl:
   id: cue_player
   speaker: board_speaker
   gain: 0.6
+  on_finished_playback:
+    - switch.turn_off: amplifier
 
 lvgl:
   rotation: ${rotation}
@@ -222,14 +225,18 @@ mqtt:
 
 script:
   # Timer sounds: a rising chirp when a Pomodoro starts, three beeps when a countdown ends.
+  # Starting I2S makes the speaker pop once per sound, so each tune opens on a rest (about 80 ms of
+  # silence) and the amplifier comes on partway through it; it goes off when the tune finishes.
   - id: play_cue
     parameters:
       name: string
     then:
       - rtttl.play:
           rtttl: !lambda |-
-            if (name == "start") return std::string("start:d=16,o=6,b=180:c,e,g");
-            return std::string("end:d=8,o=6,b=200:a,p,a,p,a");
+            if (name == "start") return std::string("start:d=16,o=6,b=180:p,c,e,g");
+            return std::string("end:d=8,o=6,b=200:p,a,p,a,p,a");
+      - delay: 40ms
+      - switch.turn_on: amplifier
 
   # The UI calls this to send a Command: QoS 1, not retained.
   - id: transmit_command

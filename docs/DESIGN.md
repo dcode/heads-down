@@ -244,6 +244,10 @@ for a missing or wrong signature.
   its amplifier, and the simulator only logs it. A countdown that began or ended more than a few
   seconds ago (after a reboot or reconnect) plays nothing, and one stopped early plays nothing
   because its timer just disappears. The desktop app has no sounds yet.
+- **The amplifier is on only during a cue.** Starting I2S for each tune made the speaker pop
+  once per sound, and keeping I2S running did not help (`rtttl` stops the speaker at the end of
+  every tune). Each tune opens on a short rest and `play_cue` switches the amplifier on partway
+  through it, so the start happens while the amplifier is off.
 - **Looking away (#31).** A swipe up that starts on a 40 px strip along the bottom edge of the
   focus or Break Page (a handle marks it) shows the idle agenda Page; the countdown keeps running
   and nothing is sent. LVGL's own gestures have no start zone, so the strip records where the
