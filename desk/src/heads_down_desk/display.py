@@ -102,21 +102,35 @@ NOW_LIMIT = 506
 """The now line is drawn only above this line."""
 
 
+class SlotLook(StrEnum):
+    """How an agenda entry is drawn; the value is its CSS class."""
+
+    MEETING = "meeting"
+    BLOCK = "block"
+    TASK = "task"
+    """A Time block that stands for a Task scheduled at that time (it has a `task_id`)."""
+
+
+SPAN_SUFFIX = {SlotLook.MEETING: " · meeting", SlotLook.BLOCK: "", SlotLook.TASK: " · task"}
+"""What follows an entry's times, naming its kind; a plain Time block needs none."""
+
+
 @dataclass(frozen=True, slots=True)
 class Slot:
     """An agenda entry placed on the timeline.
 
     Attributes:
         title: What it is.
-        span: Its start and end, joined by an en dash, then ` · meeting` for a Meeting.
-        meeting: Whether it is a Meeting rather than a Time block.
+        span: Its start and end, joined by an en dash, then ` · meeting` for a Meeting or
+            ` · task` for a Task scheduled at that time.
+        look: Which kind of entry it is drawn as.
         top: Its top edge on the canvas, in pixels.
         height: Its height in pixels, never shorter than one line.
     """
 
     title: str
     span: str
-    meeting: bool
+    look: SlotLook
     top: int
     height: int
 
@@ -142,7 +156,9 @@ class Screen:
         meeting: The Meeting's title.
         meeting_time: The Meeting's local start and end, `HH:MM`, joined by an en dash.
         starts_in: Time to the Meeting's start as `m:ss`, never below `0:00`.
-        carried: The line about a Pomodoro carried into meeting-soon, empty when there is none.
+        carried: The Pomodoro carried into meeting-soon and its Task, empty when there is none.
+        carried_left: The carried Pomodoro's time left, `· m:ss left`, shown apart so a long
+            Task title never hides it.
         pause_for_meeting: Whether meeting-soon offers to pause a running Pomodoro.
         offer: The id of the Task after-meeting offers to start, `None` when nothing is queued.
         back_to: The Page the back link returns to, within the Mode on screen, or `None` on its
@@ -165,6 +181,7 @@ class Screen:
     meeting_time: str = ""
     starts_in: str = ""
     carried: str = ""
+    carried_left: str = ""
     pause_for_meeting: bool = False
     offer: str | None = None
     back_to: Page | None = None
@@ -226,11 +243,14 @@ def timeline_y(minute: int, base_hour: int) -> int:
 def place(item: AgendaItem, base_hour: int) -> Slot:
     """Place an agenda entry on the timeline that starts at `base_hour`."""
     start, end = minute_of_day(item.start), minute_of_day(item.end)
-    meeting = item.kind is AgendaKind.MEETING
+    if item.kind is AgendaKind.MEETING:
+        look = SlotLook.MEETING
+    else:
+        look = SlotLook.BLOCK if item.task_id is None else SlotLook.TASK
     return Slot(
         title=item.title,
-        span=f"{item.start} \u2013 {item.end}" + (" · meeting" if meeting else ""),
-        meeting=meeting,
+        span=f"{item.start} \u2013 {item.end}{SPAN_SUFFIX[look]}",
+        look=look,
         top=timeline_y(start, base_hour),
         height=max(48, (end - start) * HOUR_PX // 60 - 4),
     )
@@ -272,12 +292,13 @@ def seconds_until(meeting: MeetingRef, now: datetime) -> int:
     return max(0, math.ceil((start - now).total_seconds()))
 
 
-def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> str:
+def _carried(timer: Timer | None, task: TaskRef | None, now: datetime) -> tuple[str, str]:
+    """Return the carried Pomodoro's line and its time left, both empty when there is none."""
     if timer is None:
-        return ""
+        return "", ""
     status = "running" if timer.status is TimerStatus.RUNNING else "paused"
     title = f": {task.title}" if task else ""
-    return f"Pomodoro {status}{title} · {clock_text(seconds_left(timer, now))} left"
+    return f"Pomodoro {status}{title}", f"· {clock_text(seconds_left(timer, now))} left"
 
 
 def _left_at(timer: Timer, at: datetime) -> float:
@@ -473,12 +494,14 @@ class Display:
                     skip_break=state.skip_break_allowed,
                 )
             case State(mode=Mode.MEETING_SOON, meeting=MeetingRef() as meeting, timer=timer):
+                carried, carried_left = _carried(timer, state.task, now)
                 return Screen(
                     Page.MEETING_SOON,
                     meeting=meeting.title,
                     meeting_time=meeting_time(meeting),
                     starts_in=clock_text(seconds_until(meeting, now)),
-                    carried=_carried(timer, state.task, now),
+                    carried=carried,
+                    carried_left=carried_left,
                     pause_for_meeting=link is Link.LIVE
                     and timer is not None
                     and timer.status is TimerStatus.RUNNING,

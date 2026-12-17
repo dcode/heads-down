@@ -7,19 +7,21 @@ for anything that is not a usable answer.
 """
 
 import itertools
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
-from heads_down.contract import ContractError, TaskRef
+from heads_down.contract import AgendaItem, AgendaKind, ContractError, TaskRef
 from heads_down.errors import HeadsDownError
 
 if TYPE_CHECKING:
-    from datetime import date
-
     from heads_down.config import TaskNotesConfig
 
 REQUEST_TIMEOUT_S = 5.0
+_TIMED = re.compile(r"T\d{2}:\d{2}")  # TaskNotes' own test for a date with a time
 
 
 class TaskNotesError(HeadsDownError):
@@ -124,6 +126,47 @@ def _task_ref(item: Any) -> TaskRef:  # noqa: ANN401 - JSON
     return TaskRef.from_dict({"id": item["path"], "title": item["title"]})
 
 
+@dataclass(frozen=True, slots=True)
+class Today:
+    """What TaskNotes says about today.
+
+    Attributes:
+        tasks: The open, unarchived Tasks due or scheduled today, startable from the idle Page.
+        scheduled: The agenda entries for those scheduled at a time today, earliest first.
+    """
+
+    tasks: tuple[TaskRef, ...] = ()
+    scheduled: tuple[AgendaItem, ...] = ()
+
+
+def _scheduled_item(
+    item: dict[str, Any], ref: TaskRef, today: date, default_minutes: int
+) -> AgendaItem | None:
+    """Return the agenda entry for a Task scheduled at a time on `today`, else None.
+
+    TaskNotes stores a scheduled time as local `YYYY-MM-DDTHH:MM` (an offset is converted to
+    local time). It lasts the Task's `timeEstimate` minutes, else `default_minutes`, and ends
+    by midnight.
+    """
+    value = item.get("scheduled")
+    if not isinstance(value, str) or not _TIMED.search(value):
+        return None
+    try:
+        start = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if start.tzinfo is not None:
+        start = start.astimezone().replace(tzinfo=None)
+    if start.date() != today:
+        return None
+    estimate = item.get("timeEstimate")
+    minutes = estimate if isinstance(estimate, int) and estimate > 0 else default_minutes
+    end = min(start + timedelta(minutes=minutes), datetime.combine(today, datetime.max.time()))
+    return AgendaItem(
+        AgendaKind.TIME_BLOCK, ref.title, f"{start:%H:%M}", f"{end:%H:%M}", task_id=ref.id
+    )
+
+
 class TaskNotesClient:
     """Domain-level queries over a `TaskNotesApi`."""
 
@@ -131,8 +174,12 @@ class TaskNotesClient:
         """Wrap an API."""
         self._api = api
 
-    async def today_tasks(self, today: date) -> tuple[TaskRef, ...]:
-        """Return the open, unarchived Tasks due or scheduled on `today`.
+    async def today(self, today: date, default_minutes: int) -> Today:
+        """Return the open, unarchived Tasks due or scheduled on `today`, and the timed ones.
+
+        Args:
+            today: The local date.
+            default_minutes: How long a timed Task without a time estimate lasts on the agenda.
 
         Raises:
             TaskNotesError: If TaskNotes fails or answers with an unexpected shape.
@@ -142,7 +189,14 @@ class TaskNotesClient:
             msg = f"TaskNotes refused the task query: {envelope.get('error', 'no reason given')}"
             raise TaskNotesError(msg)
         try:
-            return tuple(_task_ref(item) for item in envelope["data"]["tasks"])
+            items = list(envelope["data"]["tasks"])
+            refs = tuple(_task_ref(item) for item in items)
         except KeyError, TypeError, ContractError:
             msg = "TaskNotes task query answered with an unexpected shape"
             raise TaskNotesError(msg) from None
+        timed = (
+            _scheduled_item(item, ref, today, default_minutes)
+            for item, ref in zip(items, refs, strict=True)
+        )
+        scheduled = sorted((entry for entry in timed if entry), key=lambda e: (e.start, e.end))
+        return Today(refs, tuple(scheduled))

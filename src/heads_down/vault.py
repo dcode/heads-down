@@ -3,9 +3,15 @@
 Meetings come from notes carrying the meeting tag, Time blocks from the daily note's `timeblocks`
 frontmatter. Notes are written by other tools, so a note that cannot be read or does not have the
 fields it needs is skipped rather than allowed to stop the Bridge.
+
+The daily note is found as Obsidian's daily-notes library finds it, which TaskNotes uses to write
+Time blocks: the Periodic Notes plugin's daily settings when that plugin is enabled and handles
+daily notes, otherwise the core Daily notes setting. A folder and Moment.js format in the
+Bridge's config override both.
 """
 
 import json
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -13,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from ruamel.yaml import YAML, YAMLError
 
 from heads_down.contract import AgendaItem, AgendaKind
+from heads_down.moment import format_moment
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,6 +28,11 @@ if TYPE_CHECKING:
 
 LOCAL_DATETIME = "%Y-%m-%dT%H:%M"
 DEFAULT_DAILY_FORMAT = "YYYY-MM-DD"  # Obsidian's Daily notes default, in Moment.js tokens
+PERIODIC_NOTES = "periodic-notes"
+TASKNOTES_SETTINGS = ".obsidian/plugins/tasknotes/data.json"
+DEFAULT_POMODORO_MINUTES = 25  # TaskNotes' own default `pomodoroWorkDuration`
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +109,7 @@ class VaultReader:
             config: Where the vault is and how its notes are named.
         """
         self._config = config
+        self._reported: Path | None = None
 
     def meetings(self, day: date) -> list[Meeting]:
         """Return the Meetings that start on `day`, earliest first."""
@@ -121,8 +134,15 @@ class VaultReader:
         return sorted(found, key=lambda meeting: meeting.start)
 
     def time_blocks(self, day: date) -> list[AgendaItem]:
-        """Return the Time blocks in `day`'s daily note, skipping incomplete ones."""
-        blocks = _frontmatter(self._daily_note(day)).get("timeblocks")
+        """Return the Time blocks in `day`'s daily note, skipping incomplete ones.
+
+        A missing daily note is logged once per day, since every agenda then lacks Time blocks.
+        """
+        note = self._daily_note(day)
+        if not note.is_file() and note != self._reported:
+            self._reported = note
+            log.warning("no daily note at %s, so the agenda has no Time blocks", note)
+        blocks = _frontmatter(note).get("timeblocks")
         if not isinstance(blocks, list):
             return []
         items = []
@@ -145,25 +165,52 @@ class VaultReader:
         items += self.time_blocks(day)
         return tuple(sorted(items, key=lambda item: (item.start, item.end)))
 
-    def _daily_note(self, day: date) -> Path:
-        template = self._config.daily_note_path
-        if template is None:
-            template = self._obsidian_daily_note_template()
-        name = template.replace("YYYY", f"{day:%Y}").replace("MM", f"{day:%m}")
-        return self._config.path / name.replace("DD", f"{day:%d}")
+    def pomodoro_minutes(self) -> int:
+        """Return TaskNotes' Pomodoro length in minutes, from its settings in the vault.
 
-    def _obsidian_daily_note_template(self) -> str:
-        """Build the path template from Obsidian's Daily notes setting (folder and format)."""
-        try:
-            settings = json.loads(
-                (self._config.path / ".obsidian/daily-notes.json").read_text(encoding="utf-8")
+        TaskNotes' HTTP API does not expose its settings; Obsidian saves them in the vault as
+        they change. Missing or unusable settings give TaskNotes' default.
+        """
+        settings = self._json(TASKNOTES_SETTINGS)
+        minutes = settings.get("pomodoroWorkDuration") if isinstance(settings, dict) else None
+        if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes >= 1:
+            return int(minutes)
+        return DEFAULT_POMODORO_MINUTES
+
+    def _daily_note(self, day: date) -> Path:
+        folder, name = self._daily_settings()
+        folder = folder.strip("/")
+        relative = format_moment(day, name) + ".md"
+        return self._config.path / folder / relative if folder else self._config.path / relative
+
+    def _daily_settings(self) -> tuple[str, str]:
+        """Return the daily notes' folder and Moment.js format, in the order Obsidian uses."""
+        if self._config.daily_note_folder is not None or self._config.daily_note_format is not None:
+            return (
+                self._config.daily_note_folder or "",
+                self._config.daily_note_format or DEFAULT_DAILY_FORMAT,
             )
-        except OSError, ValueError:
-            settings = {}
+        settings = self._periodic_daily_settings() or self._json(".obsidian/daily-notes.json")
         if not isinstance(settings, dict):
             settings = {}
-        folder = settings.get("folder")
-        name = settings.get("format")
-        folder = folder.strip("/") if isinstance(folder, str) else ""
-        name = name if isinstance(name, str) and name else DEFAULT_DAILY_FORMAT
-        return f"{folder}/{name}.md" if folder else f"{name}.md"
+        folder, name = settings.get("folder"), settings.get("format")
+        return (
+            folder if isinstance(folder, str) else "",
+            name if isinstance(name, str) and name else DEFAULT_DAILY_FORMAT,
+        )
+
+    def _periodic_daily_settings(self) -> dict[str, Any]:
+        """Periodic Notes' daily settings when it is enabled and handles daily notes, else {}."""
+        enabled = self._json(".obsidian/community-plugins.json")
+        if not isinstance(enabled, list) or PERIODIC_NOTES not in enabled:
+            return {}
+        settings = self._json(f".obsidian/plugins/{PERIODIC_NOTES}/data.json")
+        daily = settings.get("daily") if isinstance(settings, dict) else None
+        return daily if isinstance(daily, dict) and daily.get("enabled") is True else {}
+
+    def _json(self, relative: str) -> object:
+        """Read an Obsidian settings file; None if it is missing or not JSON."""
+        try:
+            return json.loads((self._config.path / relative).read_text(encoding="utf-8"))
+        except OSError, ValueError:
+            return None

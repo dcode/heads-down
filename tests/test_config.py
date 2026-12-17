@@ -152,14 +152,21 @@ def test_the_shipped_example_config_loads(tmp_path: Path, ca_file: Path) -> None
 def test_vault_agenda_settings(tmp_path: Path, ca_file: Path) -> None:
     defaults = load_config(write(tmp_path, GOOD, ca_file), FakeSecrets.full()).vault
     assert (defaults.meeting_tag, defaults.default_meeting_minutes) == ("meeting", 30)
-    assert defaults.daily_note_path is None
+    assert (defaults.daily_note_folder, defaults.daily_note_format) == (None, None)
 
-    text = (
-        GOOD + 'meeting_tag = "sync"\ndefault_meeting_minutes = 45\ndaily_note_path = "D/YYYY.md"\n'
+    text = GOOD + (
+        'meeting_tag = "sync"\ndefault_meeting_minutes = 45\n'
+        'daily_note_folder = "Journal"\ndaily_note_format = "YYYY/MMM/YYYY-MM-DD"\n'
     )
     vault = load_config(write(tmp_path, text, ca_file), FakeSecrets.full()).vault
     assert (vault.meeting_tag, vault.default_meeting_minutes) == ("sync", 45)
-    assert vault.daily_note_path == "D/YYYY.md"
+    assert (vault.daily_note_folder, vault.daily_note_format) == ("Journal", "YYYY/MMM/YYYY-MM-DD")
+
+
+def test_the_retired_daily_note_path_setting_is_refused(tmp_path: Path, ca_file: Path) -> None:
+    text = GOOD + 'daily_note_path = "Daily/YYYY-MM-DD.md"\n'
+    with pytest.raises(ConfigError, match=r"daily_note_folder and vault\.daily_note_format"):
+        load_config(write(tmp_path, text, ca_file), FakeSecrets.full())
 
 
 def test_vault_agenda_settings_are_validated(tmp_path: Path, ca_file: Path) -> None:

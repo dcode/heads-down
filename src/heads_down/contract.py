@@ -254,16 +254,21 @@ class AgendaItem:
         title: What to show.
         start: Local `HH:MM`.
         end: Local `HH:MM`.
+        task_id: The TaskNotes path of the Task scheduled at this time, for a Time block that
+            stands for one; None otherwise. Optional on the wire, so older displays show it as
+            a plain Time block.
     """
 
     kind: AgendaKind
     title: str
     start: str
     end: str
+    task_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the JSON-ready form."""
-        return {"kind": self.kind.value, "title": self.title, "start": self.start, "end": self.end}
+        """Return the JSON-ready form; `task_id` only when set."""
+        data = {"kind": self.kind.value, "title": self.title, "start": self.start, "end": self.end}
+        return data if self.task_id is None else data | {"task_id": self.task_id}
 
     @classmethod
     def from_dict(cls, data: object) -> AgendaItem:
@@ -274,6 +279,7 @@ class AgendaItem:
             _str(obj, "title"),
             _local(_str(obj, "start"), "start", "%H:%M"),
             _local(_str(obj, "end"), "end", "%H:%M"),
+            _opt_str(obj, "task_id"),
         )
 
 

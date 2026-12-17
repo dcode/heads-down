@@ -16,6 +16,10 @@ url = "http://127.0.0.1:8080" # TaskNotes HTTP API, on the vault's host
 
 [vault]
 path = "~/Documents/vault"
+# The daily note (for Time blocks) is found from Periodic Notes or Obsidian's Daily notes
+# settings. To override them, give the folder and a Moment.js format, as in Obsidian:
+# daily_note_folder = "Journal"
+# daily_note_format = "YYYY/MMM/YYYY-MM-DD"
 
 [bridge]
 # heartbeat_s = 10                # optional

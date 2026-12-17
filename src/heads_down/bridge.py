@@ -39,7 +39,7 @@ from heads_down.contract import (
 from heads_down.modes import ModeEngine
 from heads_down.pomodoro import COMPLETED_EVENT, WEBHOOK_EVENTS, PomodoroApi
 from heads_down.reconcile import Reconciler
-from heads_down.tasknotes import TaskNotesClient, TaskNotesError
+from heads_down.tasknotes import TaskNotesClient, TaskNotesError, Today
 from heads_down.vault import LOCAL_DATETIME, Meeting, VaultReader
 
 if TYPE_CHECKING:
@@ -172,7 +172,7 @@ class Bridge[C: MqttClient]:
         self._clock = clock
         self._vault = VaultReader(config.vault)
         self._tasknotes = None if tasknotes is None else TaskNotesClient(tasknotes)
-        self._tasks: tuple[TaskRef, ...] = ()
+        self._today = Today()
         self._pomodoro = PomodoroApi(tasknotes)
         self._engine = ModeEngine(allow_skip_break=config.allow_skip_break)
         self._meetings: tuple[datetime, date, list[Meeting]] | None = None
@@ -371,8 +371,9 @@ class Bridge[C: MqttClient]:
             state = self._engine.state(now, after_meeting=ref, offer=offer)
         else:
             await self._refresh_tasks()
-            agenda = self._vault.agenda(now.astimezone().date())
-            state = self._engine.state(now, agenda=agenda, tasks=self._tasks)
+            entries = (*self._vault.agenda(now.astimezone().date()), *self._today.scheduled)
+            agenda = tuple(sorted(entries, key=lambda item: (item.start, item.end)))
+            state = self._engine.state(now, agenda=agenda, tasks=self._today.tasks)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )
@@ -470,6 +471,7 @@ class Bridge[C: MqttClient]:
         if self._tasknotes is None:
             return
         try:
-            self._tasks = await self._tasknotes.today_tasks(self._clock.now().astimezone().date())
+            today = self._clock.now().astimezone().date()
+            self._today = await self._tasknotes.today(today, self._vault.pomodoro_minutes())
         except TaskNotesError as error:
             log.warning("keeping the previous Task list: %s", error)

@@ -73,6 +73,22 @@ async def test_idle_shows_the_agenda_with_the_date_and_time(
     await user.should_see("11:00 \u2013 12:30")
 
 
+async def test_a_scheduled_task_on_the_agenda_has_its_own_look(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    agenda = (
+        meeting("Sprint planning", "10:30", "11:00"),
+        block("Deep work", "11:00", "12:00"),
+        AgendaItem(AgendaKind.TIME_BLOCK, "Docs", "13:30", "13:55", task_id="Tasks/Docs.md"),
+    )
+    await publish_state(bridge, idle(clock, agenda=agenda))
+
+    await user.should_see("13:30 \u2013 13:55 · task")
+    looks = [user.find(marker=f"slot-{index}").elements.pop().classes for index in range(3)]
+    assert [look[-1] for look in looks] == ["meeting", "block", "task"]
+    await user.should_see(marker="legend-task")
+
+
 async def test_the_now_line_marks_the_time_on_the_agenda(
     user: User, bridge: FakeMqttClient, clock: FakeClock
 ):

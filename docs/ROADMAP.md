@@ -7,21 +7,23 @@ Last updated: 2026-12-17
 
 ## Where things stand
 
-- **Version:** 0.5.0, tagged `v0.5.0` (the desktop display app, a multi-client fake broker, the
-  fake Bridge over MQTT, and recording an offline Pomodoro once across displays).
+- **Version:** 0.6.0 (timed scheduled Tasks on the agenda; also the first fixes from running
+  against a real TaskNotes and vault: the Task query, Task paths, the daily note's location and
+  the meeting-soon row). Tag `v0.6.0` on the merged commit on `main`.
   The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) is feature-complete
   and documented: it shows the focus, Break, meeting-soon, after-meeting and idle Pages, judges
   the Link and reports offline Pomodoros across a restart, in a window that scales and can stay
-  on top. Nothing has run
-  against a real TaskNotes, broker or board yet: see "Confirm against the real thing". The
-  design is in
+  on top. First real run (2026-12-17): the Bridge against a real vault and TaskNotes drives the
+  desktop app's native window: today's Tasks, start, pause and resume from either side, a
+  shortened Pomodoro and the Break all work. Time blocks do not appear yet (see "Confirm against
+  the real thing"); nothing has run on the board. The design is in
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** open the desktop app's native window by hand (see "Confirm against the real
-  thing"), run the Bridge against a real TaskNotes and broker, then #15 (board config).
+- **Next action:** confirm Time blocks and timed scheduled Tasks on the real vault, then #15
+  (board config).
 
 ## Done
 
@@ -97,6 +99,10 @@ Last updated: 2026-12-17
       because the `dev` group names `heads-down-desk` and hatch looked for it on PyPI. The
       environment now lists `desk` as a hatch workspace member (needs a hatch with workspace
       support; checked with 1.18.2). CI uses only `uv`, so it never noticed
+- [x] Timed scheduled Tasks on the agenda: a Task TaskNotes scheduled at a time today is a Time
+      block with the contract's new optional `task_id`, lasting its time estimate or one Pomodoro
+      (TaskNotes' work length from its settings in the vault); violet with "· task" in the
+      desktop app
 
 ## Confirm against the real thing
 
@@ -109,7 +115,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       that a Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
-- [ ] The desktop app's native window opens and shows the focus Page: with the fake broker and the
+- [x] The desktop app's native window opens and shows the focus Page (2026-12-17, with the real
+      Bridge and TaskNotes; Pause and Resume from the window and from Obsidian both show on the
+      other side): with the fake broker and the
       real Bridge running (see `desk/README.md`), `uv run heads-down-desk --config
       ~/.config/heads-down/desk-sim.toml`, start a Pomodoro in Obsidian, then Pause and Resume
       from the window. Checked so far only headless: the real app (settings, lazily built MQTT
@@ -142,23 +150,40 @@ environment. Give the exact command to run, and tick each one when it is checked
       start a short Pomodoro from the real Bridge, stop the Bridge, quit the app, wait for the
       Pomodoro to end, start the app again (a clock, not 0:00), then start the Bridge and check
       that the Task note gets one `heads-down:` time entry.
-- [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
+- [x] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
       The first real run was refused (`Operator 'is' is not valid for property
       'status.isCompleted'`); booleans now use `is-not-checked`, and the fake TaskNotes refuses
       operators the real one does. Tasks are now named by TaskNotes' `path`, not its optional
       frontmatter `id`, which older Tasks lack and `/api/pomodoro/start` does not look up.
-      Check that the warning is gone and today's Tasks appear.
-- [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
-      with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
-      signature over the raw body: start a Pomodoro from the display with the Bridge running.
-- [ ] Break: TaskNotes' `short-break`/`long-break` session type and that `POST /api/pomodoro/stop`
-      ends a Break (used by `skip_break`): let a Pomodoro run out with the Bridge running.
+      Checked 2026-12-17: the warning is gone and today's Tasks appear on the idle Page.
+- [x] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
+      with `taskPath`, `plannedDuration` in minutes, `type`): checked 2026-12-17. Starting from the
+      display updates Obsidian, and a Pomodoro shortened in Obsidian shortens the display's
+      countdown.
+- [ ] `/api/webhooks` registration and the signature over the raw body: with the Bridge running,
+      check that its log shows no webhook registration failure and that TaskNotes' webhook
+      settings list `http://127.0.0.1:8765/webhook` with successful deliveries. A Break that
+      starts may come from the status poll alone, so it does not prove the webhook works.
+- [ ] Break: a Pomodoro that runs out starts the Break on the display (checked 2026-12-17). Still
+      to check: `POST /api/pomodoro/stop` ends a Break (`skip_break`, with
+      `allow_skip_break = true`), and the display returns to idle when the Break ends.
+- [ ] Time blocks from the real vault appear on the agenda. On 2026-12-17 none did: the vault uses
+      Periodic Notes with `Journal` and `YYYY/MMM/YYYY-MM-DD`, while the Bridge read only the core
+      Daily notes setting and replaced only `YYYY`, `MM` and `DD`. It now follows Periodic Notes
+      and full Moment.js formats, and logs a missing daily note. Restart the Bridge and check that
+      today's Time blocks appear and no "no daily note" warning is logged.
 - [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
       list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+- [ ] Timed scheduled Tasks on the real agenda: schedule a Task at a time today in TaskNotes, with
+      and without a time estimate, and check that within about 10 s it shows on the agenda in
+      violet, from that time, lasting the estimate or one Pomodoro.
+- [ ] The meeting-soon row with a long Task title: the title shortens with "…" on one line inside
+      the box and "· m:ss left" stays whole (checked headless in Chromium, 2026-12-17; the first
+      real run wrapped it onto a second line outside the box). Check it in the native window.
 
 Checked against TaskNotes' source (2026-12-17, not yet a real run): the status, sessions and
 webhook shapes the Bridge reads, the event names it registers, and the signature over the raw body
@@ -172,7 +197,12 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
-4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+4. Board: on meeting-soon, `lbl_meeting_running` shortens the whole line with `long_mode: DOT`,
+   so a long Task title hides the time left. Split it as the desktop app now does (the title
+   shortens, `· m:ss left` is its own label).
+5. Board: draw agenda entries with a `task_id` (timed scheduled Tasks) in their own color, as the
+   desktop app does; today they show as plain Time blocks.
+6. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
    sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
    Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
@@ -182,6 +212,12 @@ Ideas with enough shape to keep, not yet scheduled. Move an item to "Next up" wh
 ready to start, and record any design decision in DESIGN.md.
 
 - Home Assistant page, audio cues and voice control.
+- Tap a scheduled Task on the agenda to start a Pomodoro on it (its slot carries `task_id`).
+- Lay out overlapping agenda entries side by side instead of drawing one over another.
+- Agenda capacity on a full day: the desktop app and the board draw at most five entries (the
+  board's fixed slot count), the first five by start time, on a five-hour timeline that starts at
+  the earliest entry's hour. Timed scheduled Tasks make a sixth entry more likely; consider a
+  window that follows the current time and drops entries that have ended.
 - Split `bridge.py` into smaller modules.
 - Fold the fake Bridge's parallel fields (`_mode`, `_timer`, `_task`, `_meeting`) into one value.
 - Keep `_unsettled` and `_paused_task` across a Bridge restart; today they live in memory only.

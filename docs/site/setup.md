@@ -30,7 +30,11 @@ tags: [meeting]
 ---
 ```
 
-**Time blocks** live under `timeblocks` in the day's daily note, with `HH:MM` times.
+**Time blocks** live under `timeblocks` in the day's daily note, with `HH:MM` times. The Bridge finds
+the daily note the way TaskNotes does: from the Periodic Notes plugin's daily note settings if you
+use it, otherwise from Obsidian's Daily notes settings. If today's note can't be found, the Bridge
+logs its expected path once a day; set `daily_note_folder` and `daily_note_format` under `[vault]`
+to point it elsewhere.
 
 **Tasks** come from TaskNotes. Turn on its HTTP API and copy the token.
 

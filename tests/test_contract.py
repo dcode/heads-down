@@ -38,6 +38,7 @@ STATES = {
         agenda=(
             AgendaItem(AgendaKind.MEETING, "Standup", "09:30", "10:00"),
             AgendaItem(AgendaKind.TIME_BLOCK, "Deep work", "10:00", "12:00"),
+            AgendaItem(AgendaKind.TIME_BLOCK, "Docs", "13:30", "14:00", task_id="Tasks/Docs.md"),
         ),
         tasks=(TASK,),
     ),
@@ -60,6 +61,12 @@ STATES = {
 def test_state_round_trips(state: State) -> None:
     assert parse_state(state.to_json()) == state
     assert parse_state(state.to_json().encode()) == state
+
+
+def test_task_id_is_sent_only_for_a_scheduled_task() -> None:
+    plain, scheduled = json.loads(STATES["idle"].to_json())["agenda"][1:]
+    assert "task_id" not in plain
+    assert scheduled["task_id"] == "Tasks/Docs.md"
 
 
 def test_running_countdown_carries_ends_at_and_paused_carries_remaining() -> None:
@@ -180,6 +187,11 @@ BAD_STATES = {
         agenda=[{"kind": "party", "title": "x", "start": "09:00", "end": "10:00"}]
     ),
     "agenda item not an object": _state_data(agenda=["x"]),
+    "agenda item with an empty task_id": _state_data(
+        agenda=[
+            {"kind": "timeblock", "title": "x", "start": "09:00", "end": "10:00", "task_id": ""}
+        ]
+    ),
     "task without title": _state_data(task={"id": "a"}),
     "skip_break_allowed not a boolean": _state_data(skip_break_allowed="yes"),
     "skip_break_allowed outside a break": _state_data(skip_break_allowed=True),

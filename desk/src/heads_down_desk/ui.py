@@ -58,6 +58,8 @@ BLOCK_BLUE = "#2F5D8F"
 BLOCK_SOFT = "#8FB8E6"
 BLOCK_TINT = "#15202C"
 VIOLET = "#A78BFA"
+VIOLET_SOFT = "#C9B8FD"
+VIOLET_TINT = "#221C36"
 ART_BG = "#1C2230"
 ART_BORDER = "#2A3240"
 ART_ICON = "#5B6575"
@@ -81,6 +83,7 @@ html, body {{ margin: 0; height: 100%; overflow: hidden; background: {BG}; }}
 }}
 .slot.meeting {{ background: {AMBER_TINT}; border-color: {AMBER}; color: {AMBER_SOFT}; }}
 .slot.block {{ background: {BLOCK_TINT}; border-color: {BLOCK_BLUE}; color: {BLOCK_SOFT}; }}
+.slot.task {{ background: {VIOLET_TINT}; border-color: {VIOLET}; color: {VIOLET_SOFT}; }}
 """
 
 CONTROL_LABELS = {CommandName.PAUSE: "Pause", CommandName.RESUME: "Resume"}
@@ -109,6 +112,7 @@ class Shown:
     meeting_time = BindableProperty()
     starts_in = BindableProperty()
     carried = BindableProperty()
+    carried_left = BindableProperty()
     pause_for_meeting = BindableProperty()
     offer = BindableProperty()
     offer_text = BindableProperty()
@@ -140,6 +144,7 @@ class Shown:
         self.meeting_time = screen.meeting_time
         self.starts_in = screen.starts_in
         self.carried = screen.carried
+        self.carried_left = screen.carried_left
         self.pause_for_meeting = screen.pause_for_meeting
         self.offer = screen.offer
         self.offer_text = f"{screen.task}?" if screen.offer else "Nothing queued"
@@ -340,9 +345,11 @@ def _meeting_soon(shown: Shown, desk: DeskApp) -> None:
             f"right: 56px; top: 76px; font-size: 150px; font-weight: 700; color: {AMBER};"
             " line-height: 1"
         ).bind_text_from(shown, "starts_in")
+        # One line, as on the board: the Task title gives way with an ellipsis, and the time left
+        # is its own label that never shrinks, so a long title cannot push it out of the box.
         with (
             ui.row()
-            .classes("at items-center")
+            .classes("at items-center no-wrap")
             .mark("carried")
             .style(
                 f"left: 56px; top: 300px; width: 912px; height: 68px; border-radius: 18px;"
@@ -350,8 +357,15 @@ def _meeting_soon(shown: Shown, desk: DeskApp) -> None:
             )
             .bind_visibility_from(shown, "carried", backward=bool)
         ):
-            ui.icon("schedule").style(f"color: {FOCUS_RED}; font-size: 36px")
-            ui.label().style(f"font-size: 28px; color: {INK_SOFT}").bind_text_from(shown, "carried")
+            ui.icon("schedule").style(f"color: {FOCUS_RED}; font-size: 36px; flex: none")
+            carried_text = f"font-size: 28px; color: {INK_SOFT}; white-space: nowrap"
+            ui.label().mark("carried-task").style(
+                f"{carried_text}; flex: 0 1 auto; min-width: 0; overflow: hidden;"
+                " text-overflow: ellipsis"
+            ).bind_text_from(shown, "carried")
+            # The row's gap spaces the icon; the time left sits a word space after the title.
+            left_style = f"{carried_text}; flex: none; margin-left: -8px"
+            ui.label().mark("carried-left").style(left_style).bind_text_from(shown, "carried_left")
         (
             ui.button("Pause for meeting", on_click=pause, color=None)
             .props("flat no-caps unelevated")
@@ -460,8 +474,7 @@ def _slot_look(slots: tuple[Slot, ...], index: int) -> tuple[str, str]:
     slot = _nth(slots, index)
     if slot is None:
         return HIDDEN
-    kind = "meeting" if slot.meeting else "block"
-    return f"slot {kind}", f"top: {slot.top}px; height: {slot.height}px"
+    return f"slot {slot.look}", f"top: {slot.top}px; height: {slot.height}px"
 
 
 def _now_look(now_y: int | None) -> tuple[str, str]:
@@ -507,8 +520,10 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f"left: 128px; top: {top + 13}px; width: 848px; height: 1px; background: {TRACK}"
             )
         for index in range(MAX_ROWS):
-            with Placed().bind_look_from(
-                shown, "slots", lambda s, index=index: _slot_look(s, index)
+            with (
+                Placed()
+                .mark(f"slot-{index}")
+                .bind_look_from(shown, "slots", lambda s, index=index: _slot_look(s, index))
             ):
                 ui.label().classes("at ellipsis").style(
                     f"left: 18px; top: 8px; width: 560px; font-size: 24px; font-weight: 700;"
@@ -539,12 +554,15 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f"left: 0; top: 0; width: 13px; height: 13px; border-radius: 50%;"
                 f" background: {FOCUS_RED}"
             )
-        for left, color, text in ((48, AMBER, "Meeting"), (168, BLOCK_BLUE, "Time block")):
+        legend = ((48, AMBER, "Meeting"), (168, BLOCK_BLUE, "Time block"), (328, VIOLET, "Task"))
+        for left, color, text in legend:
             ui.element("div").classes("at").style(
                 f"left: {left}px; top: 553px; width: 14px; height: 14px; border-radius: 3px;"
                 f" background: {color}"
             )
-            ui.label(text).classes("at small").style(f"left: {left + 22}px; top: 546px")
+            ui.label(text).classes("at small").mark(f"legend-{text.lower()}").style(
+                f"left: {left + 22}px; top: 546px"
+            )
         _footer(shown, desk, Page.AGENDA, "Tasks \u203a")
 
 
