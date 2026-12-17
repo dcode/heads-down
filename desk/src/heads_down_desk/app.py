@@ -102,9 +102,9 @@ class DeskApp:
     async def send(self, command: CommandName, task_id: str | None = None) -> None:
         """Publish a Command for the Bridge.
 
-        Pause, Resume and `start_pomodoro` are dropped unless the Link is live. Any Command is
-        dropped, with a warning, while the broker connection is down; it would be stale by the
-        time it arrived.
+        Pause, Resume, `start_pomodoro` and `stop_pomodoro` are dropped unless the Link is live.
+        Any Command is dropped, with a warning, while the broker connection is down; it would be
+        stale by the time it arrived.
 
         Args:
             command: The Command.

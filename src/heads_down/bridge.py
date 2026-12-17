@@ -330,6 +330,8 @@ class Bridge[C: MqttClient]:
                 await self._pomodoro.pause()
             elif command.command is CommandName.RESUME and engine.paused:
                 await self._pomodoro.resume()
+            elif command.command is CommandName.STOP_POMODORO and self._in_focus():
+                await self._stop_pomodoro()
             elif command.command is CommandName.SKIP_BREAK and engine.can_skip_break:
                 with suppress(TaskNotesError):
                     await self._pomodoro.stop()
@@ -339,6 +341,26 @@ class Bridge[C: MqttClient]:
         except TaskNotesError:
             return
         await self._refresh()
+
+    def _in_focus(self) -> bool:
+        """Whether the published Mode is `focus`: a Pomodoro and no Meeting breaking in."""
+        return self._engine.focusing and self._upcoming(self._clock.now()) is None
+
+    async def _stop_pomodoro(self) -> None:
+        """Stop the Pomodoro in TaskNotes and log the time worked on its Task.
+
+        The time worked is what TaskNotes' countdown has used (planned length minus time left),
+        read just before stopping, so it leaves out time spent paused. No Break follows.
+
+        Raises:
+            TaskNotesError: If TaskNotes cannot be read or will not stop the Pomodoro.
+        """
+        status, _ = await self._pomodoro.read()
+        if status is None:  # already ended elsewhere (in Obsidian); the refresh shows it
+            return
+        await self._pomodoro.stop()
+        worked_s = status.duration_s - status.remaining_s
+        self._reconciler.record_stopped(status.task_id, self._clock.now(), worked_s)
 
     async def _refresh(self) -> bool:
         """Read TaskNotes' Pomodoro status; return whether the State changed."""

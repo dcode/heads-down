@@ -86,6 +86,7 @@ class CommandName(StrEnum):
     DISMISS = "dismiss"
     SKIP_BREAK = "skip_break"
     NOT_NOW = "not_now"
+    STOP_POMODORO = "stop_pomodoro"
 
 
 class AgendaKind(StrEnum):

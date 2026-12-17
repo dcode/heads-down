@@ -205,6 +205,16 @@ async def test_commands_from_a_display_move_the_fake_bridge(rig: Rig, display: D
     ]
 
 
+async def test_stop_pomodoro_over_mqtt_returns_the_display_to_idle(
+    rig: Rig, display: Display
+) -> None:
+    await display.send(CommandName.START_POMODORO, TASK_ID)
+    await until(lambda: display.mode() is Mode.FOCUS)
+    await display.send(CommandName.STOP_POMODORO)
+    await until(lambda: display.mode() is Mode.IDLE)
+    assert parse_command(rig.reported("received")[-1]).command is CommandName.STOP_POMODORO
+
+
 async def test_an_ignored_command_still_republishes_the_state(rig: Rig, display: Display) -> None:
     states = len(display.states())
     await display.send(CommandName.RESUME)  # nothing to resume while idle
