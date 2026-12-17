@@ -6,7 +6,15 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import advance_live, bridge_status, commands, focus, publish_state, settle
+from desk_harness import (
+    advance_live,
+    bridge_status,
+    commands,
+    focus,
+    publish_state,
+    rest,
+    settle,
+)
 
 from heads_down.contract import (
     CommandName,
@@ -14,30 +22,11 @@ from heads_down.contract import (
     Mode,
     State,
     TaskRef,
-    Timer,
-    TimerKind,
-    TimerStatus,
 )
 
 if TYPE_CHECKING:
     from harness import FakeClock, FakeMqttClient, InMemoryBroker
     from nicegui.testing.user import User
-
-
-def rest(
-    clock: FakeClock,
-    *,
-    left_s: int = 300,
-    next_task: TaskRef | None = None,
-    skip_allowed: bool = False,
-) -> State:
-    """A break State with `left_s` to go."""
-    timer = Timer(
-        TimerKind.BREAK, TimerStatus.RUNNING, 300, ends_at=clock.now() + timedelta(seconds=left_s)
-    )
-    return State(
-        Mode.BREAK, clock.now(), timer=timer, task=next_task, skip_break_allowed=skip_allowed
-    )
 
 
 @pytest.fixture(autouse=True)

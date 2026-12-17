@@ -4,7 +4,6 @@ import logging
 from typing import TYPE_CHECKING
 
 from desk_harness import commands, focus, publish_state, settle, simulate
-from nicegui import ui
 
 from heads_down.contract import STATE_TOPIC, CommandName, Mode, State
 from heads_down_desk.ui import install
@@ -141,4 +140,4 @@ async def test_the_window_shows_the_same_screen_to_every_client(
         # A reload, as the native window does after sleep, builds the page again.
         await first.open("/")
         await first.should_see("Shared")
-        assert len(first.find(ui.button).elements) == 1
+        assert len(first.find(marker="control").elements) == 1

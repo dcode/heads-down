@@ -4,9 +4,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 import pytest
-from desk_harness import bridge_status, commands, focus, publish_state, settle
+from desk_harness import bridge_status, commands, focus, press, publish_state, settle
 from harness import FakeClock
-from nicegui import ui
 
 from heads_down.contract import AgendaItem, AgendaKind, CommandName, Mode, State, TaskRef
 
@@ -36,24 +35,6 @@ def idle(
 
 
 TASKS = (TaskRef("tasks/report.md", "Write the report"), TaskRef("tasks/inbox.md", "Clear inbox"))
-
-
-def press(user: User, key: str, action: str = "keydown") -> None:
-    """Press (or release) a key anywhere in the window."""
-    user.find(ui.keyboard).trigger(
-        "key",
-        {
-            "action": action,
-            "key": key,
-            "code": key,
-            "location": 0,
-            "repeat": False,
-            "altKey": False,
-            "ctrlKey": False,
-            "metaKey": False,
-            "shiftKey": False,
-        },
-    )
 
 
 async def test_idle_shows_the_agenda_with_the_date_and_time(

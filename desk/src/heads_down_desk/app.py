@@ -99,6 +99,36 @@ class DeskApp:
         self._display.turn(step)
         self._refresh()
 
+    def look_away(self) -> None:
+        """Show the idle Pages over the focus or Break countdown, which keeps running."""
+        self._display.look_away()
+        self._refresh()
+
+    def look_back(self) -> None:
+        """Return from looking away to the countdown."""
+        self._display.look_back()
+        self._refresh()
+
+    def escape(self) -> None:
+        """Close the confirmation to stop, or else return from looking away."""
+        self._display.escape()
+        self._refresh()
+
+    def ask_stop(self) -> None:
+        """Ask to stop the Pomodoro: shows the confirmation, from the focus Page while live."""
+        self._display.ask_stop(self._clock.now())
+        self._refresh()
+
+    def keep_going(self) -> None:
+        """Close the confirmation to stop; the Pomodoro carries on."""
+        self._display.keep_going()
+        self._refresh()
+
+    async def stop(self) -> None:
+        """Close the confirmation and send `stop_pomodoro` (only while the Link is live)."""
+        self.keep_going()
+        await self.send(CommandName.STOP_POMODORO)
+
     async def send(self, command: CommandName, task_id: str | None = None) -> None:
         """Publish a Command for the Bridge.
 

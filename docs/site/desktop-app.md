@@ -70,6 +70,18 @@ for the board's taps.
 Move between the idle Pages with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the **Left** and
 **Right** arrow keys. Idle always begins on the agenda.
 
+### Looking away and stopping early
+
+During a Pomodoro or a Break, click **Agenda** under the countdown, or press **Down**, to see the
+idle Pages while the countdown keeps running. A chip at the top shows the time left; click it, or
+press **Up** or **Escape**, to go back. Tasks can't be started from there. When the Mode changes,
+the window goes to the new Page by itself.
+
+To end a Pomodoro early, hold **Pause** (or **Resume**) for about a second, or press
+**Shift+S**, then choose **Stop and log**. The time worked so far is logged on the Task and the
+display returns to idle with no Break. **Keep going**, or Escape, closes the question. Stopping
+needs the Bridge to be reachable.
+
 ### When the Bridge is away
 
 The app judges the Link to the Bridge itself, by the same rules as the board. Whenever the Link

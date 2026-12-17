@@ -98,6 +98,12 @@ Last updated: 2026-12-16
       left out; nothing under a minute) as a `heads-down:` time entry on the Task, and returns to
       `idle` with no Break; ignored in other Modes. The fake Bridge honors it over HTTP and MQTT,
       and the desktop app sends it only while the Link is live (its controls are #32). ADR 0005
+- [x] Desktop app: look away and stop early (#32, part of #29): from focus or a Break, the
+      "Agenda" handle or Down shows the idle Pages under a running countdown chip (click it, Up
+      or Escape to return; Task rows inert; a Mode change returns by itself). Holding Pause for
+      about 1 s, or Shift+S, opens a "Keep going" / "Stop and log" confirmation that sends
+      `stop_pomodoro`, only while the Link is live, and closes on a Mode change. Hold, release
+      and keys were driven in headless Chromium against the fake broker and fake Bridge
 - [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
       for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
       `.local` name, in a server certificate reissued from the same CA; prints the board's
@@ -177,6 +183,13 @@ environment. Give the exact command to run, and tick each one when it is checked
       (2) TaskNotes' own time tracking did not also log the Pomodoro (it would then count twice);
       (3) TaskNotes does not start a Break after the stop (with "auto-start breaks" on, a Break it
       reports would be shown); (4) `timeRemaining` is still the time left while paused.
+- [ ] The desktop app's look-away and hold-to-stop in the native window (pywebview/WebKit, so far
+      only in headless Chromium): with the fake broker and `hatch run sim-bridge --mqtt`, run the
+      app, `mode focus`, then check that (1) a short click on Pause still pauses; (2) holding it
+      about 1 s opens the confirmation and releasing does not also pause or resume; (3) a hold
+      dragged off the button does nothing; (4) after "Keep going" the next click on Pause works;
+      (5) Shift+S, Down, Up and Escape work with the window focused; (6) the "Agenda" handle and
+      the chip look right beside the board's Pages.
 - [x] Timer cues on the board's speaker: a chirp when a Pomodoro starts, three beeps when a
       countdown reaches zero (checked with the speaker that came with the board, 2026-12-16).
 
