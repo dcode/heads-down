@@ -33,7 +33,8 @@ _SATURDAY = 5  # date.weekday()
 def _ordinal(number: int) -> str:
     if 11 <= number % 100 <= 13:  # noqa: PLR2004 - the English teens all take "th"
         return f"{number}th"
-    return f"{number}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(number % 10, 'th')}"
+    suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
+    return f"{number}{suffix}"
 
 
 def _locale_week(day: date) -> tuple[int, int]:

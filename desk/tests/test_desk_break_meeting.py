@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from desk_harness import advance_live, bridge_status, commands, focus, publish_state, settle
+from nicegui import ui
 
 from heads_down.contract import (
     CommandName,
@@ -146,7 +147,8 @@ async def test_meeting_soon_carries_a_running_pomodoro_and_offers_to_pause_it(
 
     await advance_live(bridge, clock, 60)
 
-    await user.should_see("Pomodoro running: Write the report · 24:00 left")
+    await user.should_see("Pomodoro running: Write the report")
+    await user.should_see("· 24:00 left")
     user.find("Pause for meeting").click()
     await settle()
     assert [c.command for c in commands(broker)] == [CommandName.PAUSE]
@@ -172,7 +174,8 @@ async def test_meeting_soon_with_a_paused_pomodoro_offers_no_pause(
         meeting_soon(clock, carrying=focus(clock, left_s=754, paused=True, title="Report")),
     )
 
-    await user.should_see("Pomodoro paused: Report · 12:34 left")
+    await user.should_see("Pomodoro paused: Report")
+    await user.should_see("· 12:34 left")
     await user.should_not_see("Pause for meeting")
 
 
@@ -198,7 +201,26 @@ async def test_meeting_soon_names_a_carried_pomodoro_even_without_its_task(
         State(Mode.MEETING_SOON, clock.now(), timer=carried.timer, meeting=meeting(clock)),
     )
 
-    await user.should_see("Pomodoro running · 25:00 left")
+    await user.should_see("Pomodoro running")
+    await user.should_see("· 25:00 left")
+
+
+async def test_a_long_task_title_is_shortened_but_the_time_left_is_kept_apart(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    # The title shortens with an ellipsis on one line; the time left is its own label, so it
+    # stays whole however long the title is.
+    title = "Follow up with the platform team on the appointment docs and the review"
+    await publish_state(
+        bridge, meeting_soon(clock, carrying=focus(clock, left_s=1301, title=title))
+    )
+
+    await user.should_see(f"Pomodoro running: {title}")
+    [task] = user.find(marker="carried-task").elements
+    [left] = user.find(marker="carried-left").elements
+    assert isinstance(task, ui.label)
+    assert isinstance(left, ui.label)
+    assert (task.text, left.text) == (f"Pomodoro running: {title}", "· 21:41 left")
 
 
 def after_meeting(clock: FakeClock, *, offer: TaskRef | None = None) -> State:

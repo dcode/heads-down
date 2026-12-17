@@ -173,6 +173,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+- [ ] The meeting-soon row with a long Task title: the title shortens with "…" on one line inside
+      the box and "· m:ss left" stays whole (checked headless in Chromium, 2026-12-17; the first
+      real run wrapped it onto a second line outside the box). Check it in the native window.
 
 Checked against TaskNotes' source (2026-12-17, not yet a real run): the status, sessions and
 webhook shapes the Bridge reads, the event names it registers, and the signature over the raw body
@@ -186,7 +189,10 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
 3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
    Link and Command hooks), then #16 I2S DAC and Music Assistant player.
-4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+4. Board: on meeting-soon, `lbl_meeting_running` shortens the whole line with `long_mode: DOT`,
+   so a long Task title hides the time left. Split it as the desktop app now does (the title
+   shortens, `· m:ss left` is its own label).
+5. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
    sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
    Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
