@@ -133,6 +133,8 @@ launcher demo can be restored.
 - `ui.yaml` also needs the including config to define the script `transmit_finished`. `device.yaml`
   maps it to `focus/desk/finished` at QoS 1.
 - The agenda renders at most five entries; the now-playing page is still sample data.
+- `ui.yaml` calls the including config's `play_cue` with `start` (a Pomodoro begins) or `end` (a
+  countdown reaches zero). The board plays a tune on its speaker; the simulator logs `Cue: …`.
 - Fonts come from Google Fonts at build time: Roboto Condensed for text,
   Material Icons for glyphs.
 

@@ -229,6 +229,11 @@ for a missing or wrong signature.
   again once setup has settled. The simulator's slower start had hidden this.
 - **No global named `link`.** It clashes with POSIX `link()` in the ESP-IDF build; the Link's
   global is `link_status`.
+- **Timer cues.** `ui.yaml` decides when (a Pomodoro starting, any countdown reaching zero) and
+  calls the including config's `play_cue`; the board plays an RTTTL tune through the ES8311 and
+  its amplifier, and the simulator only logs it. A countdown that began or ended more than a few
+  seconds ago (after a reboot or reconnect) plays nothing, and one stopped early plays nothing
+  because its timer just disappears. The desktop app has no sounds yet.
 - **Countdown labels span the ring.** `align_to` places a label once, so the focus and Break
   countdowns are as wide as their ring with centered text, which keeps them centered whatever
   their width.

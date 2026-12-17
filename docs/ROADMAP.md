@@ -164,6 +164,8 @@ environment. Give the exact command to run, and tick each one when it is checked
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+- [x] Timer cues on the board's speaker: a chirp when a Pomodoro starts, three beeps when a
+      countdown reaches zero (checked with the speaker that came with the board, 2026-12-16).
 
 ## Next up
 

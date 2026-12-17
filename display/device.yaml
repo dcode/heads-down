@@ -7,7 +7,8 @@
 #   uvx --python 3.13 --from esphome==2026.11.2 --overrides esphome-overrides.txt \
 #     esphome run device.yaml
 #
-# Audio (ES8311, ES7210, amp on GPIO53) is left out until the now-playing Page needs it.
+# Audio: the ES8311 codec and the amplifier (GPIO53) play timer cues through `rtttl`. The microphone
+# (ES7210) is left out.
 
 substitutions:
   # Which way up the panel is mounted; the touch transform below matches 180.
@@ -116,6 +117,43 @@ touchscreen:
       mirror_x: true
       mirror_y: true
 
+# --- Audio: timer cues ------------------------------------------------------------------
+
+switch:
+  - platform: gpio
+    id: amplifier
+    pin: GPIO53
+    restore_mode: ALWAYS_ON
+
+i2s_audio:
+  - id: audio_bus
+    i2s_mclk_pin: GPIO13
+    i2s_lrclk_pin: GPIO10
+    i2s_bclk_pin: GPIO12
+
+audio_dac:
+  - platform: es8311
+    id: codec
+    i2c_id: bus_a
+    address: 0x18
+
+speaker:
+  - platform: i2s_audio
+    id: board_speaker
+    i2s_audio_id: audio_bus
+    i2s_dout_pin: GPIO9
+    audio_dac: codec
+    dac_type: external
+    channel: mono
+    sample_rate: 48000
+    bits_per_sample: 16bit
+    buffer_duration: 100ms
+
+rtttl:
+  id: cue_player
+  speaker: board_speaker
+  gain: 0.6
+
 lvgl:
   rotation: ${rotation}
 
@@ -183,6 +221,16 @@ mqtt:
             online: !lambda 'return x != "offline";'
 
 script:
+  # Timer sounds: a rising chirp when a Pomodoro starts, three beeps when a countdown ends.
+  - id: play_cue
+    parameters:
+      name: string
+    then:
+      - rtttl.play:
+          rtttl: !lambda |-
+            if (name == "start") return std::string("start:d=16,o=6,b=180:c,e,g");
+            return std::string("end:d=8,o=6,b=200:a,p,a,p,a");
+
   # The UI calls this to send a Command: QoS 1, not retained.
   - id: transmit_command
     parameters:

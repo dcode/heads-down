@@ -71,6 +71,15 @@ globals:
   - { id: last_state, type: std::string, initial_value: '""' }
 
 script:
+  # The board plays timer sounds; the simulator only logs them.
+  - id: play_cue
+    parameters:
+      name: string
+    then:
+      - logger.log:
+          format: "Cue: %s"
+          args: ["name.c_str()"]
+
   # The UI calls this to send a Command.
   - id: transmit_command
     parameters:

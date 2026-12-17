@@ -141,6 +141,9 @@ globals:
   - { id: eff_mode, type: std::string, initial_value: '"disconnected"' }
   - { id: finished_for, type: long long, initial_value: "0" }
   - { id: outbox_finished, type: std::string, initial_value: '""' }
+  # The countdown each cue was last played for, so a cue plays once.
+  - { id: cue_started_for, type: long long, initial_value: "0" }
+  - { id: cue_ended_for, type: long long, initial_value: "0" }
 
 script:
   # --- The Link ------------------------------------------------------------------
@@ -149,7 +152,8 @@ script:
   #   link_broker(up)          the display's own connection to its broker
   #   link_bridge_status(on)   the retained `focus/desk/bridge` topic: online or offline
   #   link_heard               a State or a heartbeat arrived
-  # It must also define `transmit_finished` (payload: string), which sends a Finished message.
+  # It must also define `transmit_finished` (payload: string), which sends a Finished message, and
+  # `play_cue` (name: string), which plays the "start" or "end" sound (or only logs it).
   - id: link_broker
     parameters:
       up: bool
@@ -187,6 +191,7 @@ script:
           if (id(link_status) != previous) ESP_LOGI("link", "Link is now %s", id(link_status).c_str());
           if (id(link_status) != "live") id(st_fresh) = false;
       - script.execute: report_finished
+      - script.execute: timer_cues
       - script.execute: resolve_mode
       - script.execute: show_mode_page
       - script.execute: render_link
@@ -204,6 +209,27 @@ script:
           id(eff_mode) = (live || counting) ? id(st_mode) : std::string("disconnected");
 
   # A countdown that ran out while the Link was not live is reported once; the Bridge reconciles it.
+  # Sounds for the timer, through the including config's `play_cue` (name: string): "start" when a
+  # Pomodoro begins, "end" when a countdown reaches zero. A countdown that began or ended more than
+  # a few seconds ago (after a reboot or a reconnect) plays nothing, nor does one stopped early, since
+  # its timer just disappears.
+  - id: timer_cues
+    then:
+      - lambda: |-
+          long long now = (long long) ::time(nullptr);
+          if (id(eff_mode) == "focus" && id(st_kind) == "pomodoro" && id(st_running) &&
+              id(st_started_at) > 0 && id(st_started_at) != id(cue_started_for) &&
+              now - id(st_started_at) <= 10) {
+            id(cue_started_for) = id(st_started_at);
+            id(play_cue)->execute(std::string("start"));
+          }
+          if (id(st_has_timer) && id(st_running) && id(st_ends_at) > 0 &&
+              id(st_ends_at) <= now && now - id(st_ends_at) <= 5 &&
+              id(st_ends_at) != id(cue_ended_for)) {
+            id(cue_ended_for) = id(st_ends_at);
+            id(play_cue)->execute(std::string("end"));
+          }
+
   - id: report_finished
     then:
       - if:
