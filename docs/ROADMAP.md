@@ -146,7 +146,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
       The first real run was refused (`Operator 'is' is not valid for property
       'status.isCompleted'`); booleans now use `is-not-checked`, and the fake TaskNotes refuses
-      operators the real one does. Check that the warning is gone and today's Tasks appear.
+      operators the real one does. Tasks are now named by TaskNotes' `path`, not its optional
+      frontmatter `id`, which older Tasks lack and `/api/pomodoro/start` does not look up.
+      Check that the warning is gone and today's Tasks appear.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.
@@ -157,6 +159,10 @@ environment. Give the exact command to run, and tick each one when it is checked
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+
+Checked against TaskNotes' source (2026-12-17, not yet a real run): the status, sessions and
+webhook shapes the Bridge reads, the event names it registers, and the signature over the raw body
+all match. Each item above still needs the real run.
 
 ## Next up
 

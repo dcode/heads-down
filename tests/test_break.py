@@ -100,7 +100,7 @@ NO_POMODORO: dict[str, Any] = {
 
 
 def today(*ids: str) -> dict[str, Any]:
-    tasks = [{"id": i, "title": i.removeprefix("Tasks/").removesuffix(".md")} for i in ids]
+    tasks = [{"path": i, "title": i.removeprefix("Tasks/").removesuffix(".md")} for i in ids]
     return {"success": True, "data": {"tasks": tasks, "total": len(tasks)}}
 
 

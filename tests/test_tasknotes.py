@@ -81,7 +81,15 @@ async def test_client_reports_a_refusal_without_a_reason(tasknotes: FakeTaskNote
 
 @pytest.mark.parametrize(
     "data",
-    [None, {}, {"tasks": 3}, {"tasks": [{"id": "a"}]}, {"tasks": [{"id": "a", "title": ""}]}],
+    [
+        None,
+        {},
+        {"tasks": 3},
+        {"tasks": [3]},
+        {"tasks": [{"path": "a"}]},
+        {"tasks": [{"path": "a", "title": ""}]},
+        {"tasks": [{"id": "a", "title": "A"}]},
+    ],
 )
 async def test_client_reports_an_unexpected_shape(tasknotes: FakeTaskNotes, data: Any) -> None:
     tasknotes.stub("POST", "/api/tasks/query", {"success": True, "data": data})
@@ -89,9 +97,17 @@ async def test_client_reports_an_unexpected_shape(tasknotes: FakeTaskNotes, data
         await TaskNotesClient(tasknotes).today_tasks(TODAY)
 
 
-async def test_client_returns_task_refs(tasknotes: FakeTaskNotes) -> None:
-    tasknotes.stub_ok("POST", "/api/tasks/query", {"tasks": [{"id": "a.md", "title": "A"}]})
-    assert await TaskNotesClient(tasknotes).today_tasks(TODAY) == (TaskRef("a.md", "A"),)
+async def test_client_names_each_task_by_its_path(tasknotes: FakeTaskNotes) -> None:
+    # TaskNotes' `id` is an optional frontmatter field; its API finds a Task by `path`.
+    tasks = [
+        {"path": "Tasks/a.md", "title": "A", "id": "task-123"},
+        {"path": "Tasks/b.md", "title": "B"},
+    ]
+    tasknotes.stub_ok("POST", "/api/tasks/query", {"tasks": tasks})
+    assert await TaskNotesClient(tasknotes).today_tasks(TODAY) == (
+        TaskRef("Tasks/a.md", "A"),
+        TaskRef("Tasks/b.md", "B"),
+    )
 
 
 @pytest.mark.parametrize(
