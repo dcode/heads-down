@@ -109,9 +109,9 @@ class DeskApp:
         self._display.look_back()
         self._refresh()
 
-    def escape(self) -> None:
-        """Close the confirmation to stop, or else return from looking away."""
-        self._display.escape()
+    def close_overlay(self) -> None:
+        """Close the confirmation to stop, or return from looking away."""
+        self._display.close_overlay()
         self._refresh()
 
     def ask_stop(self) -> None:

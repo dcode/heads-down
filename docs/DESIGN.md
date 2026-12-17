@@ -259,14 +259,18 @@ for a missing or wrong signature.
 - **Today's agenda and Tasks in every State.** The Bridge and the fake Bridge put `agenda` and
   `tasks` in every State they publish, not only in `idle`, so looking away from a timer shows the
   real day on the board and in the desktop app alike. Fixing it at the source beats each display
-  remembering the last idle lists: the desktop app renders only the current State, a display that
-  starts mid-Pomodoro has never seen an idle State, and the lists stay current (a Task added
-  during a Pomodoro shows up). The Bridge therefore reads the vault agenda and queries TaskNotes
-  for every State, as it already did when idle. It is additive to contract v1. The board still
-  keeps the last lists when a focus or Break State comes with empty ones, which only matters with
-  an older Bridge. A side effect: the board's Break Page "Up next" card, which reads the State's
-  own agenda, now shows the next agenda entry with the real Bridge (it was always hidden before).
-  The desktop app's Break card and the Bridge's next Task still come from `task`.
+  remembering the last idle lists: a display that starts mid-Pomodoro has never seen an idle
+  State, and the lists stay current (a Task added during a Pomodoro shows up). The Bridge
+  therefore reads the vault agenda and queries TaskNotes for every State, as it already did when
+  idle. It is additive to contract v1. Both displays
+  still keep the last lists when a focus or Break State comes with empty ones, as the contract
+  asks of displays, which only matters with an older Bridge. The cost, accepted: with a current
+  Bridge, a list that really empties during a focus or Break (the last Task done, the agenda
+  emptied) keeps its old entries until the next idle State; the contract cannot tell an empty
+  list from a missing one. A side effect: the board's Break Page "Up next" card, which reads the
+  agenda, now shows the next agenda entry with the real Bridge (it was always hidden before); it
+  is worked out from the agenda in use, kept or new, on every State. The desktop app's Break card
+  and the Bridge's next Task still come from `task`.
 - **Holding Pause to stop (#31).** A long press on Pause or Resume opens a pop-up on the top
   layer ("Keep going", "Stop and log"); Stop and log sends `stop_pomodoro`. Pause and Resume act
   on a short click, so letting go after the long press does not also pause. LVGL's long-press time
@@ -328,7 +332,10 @@ unchanged and depends on the Bridge package, never the other way round.
   the Down arrow shows the idle Pages over the running countdown (the board's swipe up). It
   starts on the agenda, the footer and Left/Right move among the three as usual, and
   `Screen.chip` names the timer Page a countdown chip at the top returns to; clicking it, Up or
-  Escape returns. Nothing is sent. Task rows are disabled while looking away
+  Escape returns. The chip adds " paused" for a paused Pomodoro, as on the board. Nothing is
+  sent. What covers the Mode's own Page is one `Overlay` value (none, looking away, confirming
+  stop), since the two cannot be up together; Escape closes either (`close_overlay`). The keys
+  are one table in `ui.py`, `KEYS`. Task rows are disabled while looking away
   (`Screen.start_allowed` is false, and the click handler checks it too, for a click already on
   its way). A Mode change on screen returns to the new Mode's own Page; a State in the same Mode
   keeps the user where they are. On the focus Page, "Hold to stop" sits under Pause/Resume. A
