@@ -293,11 +293,34 @@ unchanged and depends on the Bridge package, never the other way round.
   queued"; "No, show agenda" sends `dismiss`. Its "25 min focus" line is fixed text mirroring the
   board: an after-meeting State has no timer and the contract carries no Pomodoro length, so the
   app cannot know a length set differently in TaskNotes.
+- **Looking away and stopping (#32, spec #29).** Both are rules in `Display`, so the UI only
+  binds to `Screen` fields. From the focus or Break Page, the handle at the bottom ("Agenda") or
+  the Down arrow shows the idle Pages over the running countdown (the board's swipe up). It
+  starts on the agenda, the footer and Left/Right move among the three as usual, and
+  `Screen.chip` names the timer Page a countdown chip at the top returns to; clicking it, Up or
+  Escape returns. Nothing is sent. Task rows are disabled while looking away
+  (`Screen.start_allowed` is false, and the click handler checks it too, for a click already on
+  its way). A Mode change on screen returns to the new Mode's own Page; a State in the same Mode
+  keeps the user where they are. On the focus Page, "Hold to stop" sits under Pause/Resume. A
+  1 s press on the button opens a confirmation over the whole canvas ("Keep going", the filled
+  default, or "Stop and log", which sends `stop_pomodoro`). The hold is timed in the browser:
+  pointer down starts a 1 s timer on a wrapper `div`, and pointer up, leave or cancel clears it.
+  When it runs out the browser fires a custom `hold` DOM event, which NiceGUI passes to the
+  server, so tests fire `hold` through the simulated user. A finished hold swallows the click
+  its release would make, for 300 ms, so holding Pause does not also pause. The keyboard
+  equivalent is **Shift+S**. It is a deliberate key with a modifier rather than holding a key,
+  because macOS's press-and-hold accent menu turns off key repeat for letters, and Escape
+  closes the confirmation. It opens only on the focus Page (running or paused, not while
+  looking away) while the Link is live. "Stop and log" is disabled once the Link is not live, and
+  the confirmation closes by itself when the Mode on screen changes. The confirmation is a
+  canvas overlay rather than `ui.dialog`, so it scales with the canvas and the simulated user
+  sees whether it is up.
 - **Commands** are built with the injected clock's `sent_at` and published with the contract's
-  QoS and retain rules. Pause, Resume and `start_pomodoro` are disabled on screen and dropped by
-  `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and `not_now` go out whenever
-  the broker connection is up. The board drops all six while the Link is not `live`. The app
-  follows the spec (story 17), which names only the three that start or stop a timer: the other
+  QoS and retain rules. Pause, Resume, `start_pomodoro` and `stop_pomodoro` are disabled on
+  screen and dropped by `DeskApp.send` unless the Link is `live`; `dismiss`, `skip_break` and
+  `not_now` go out whenever the broker connection is up. The board drops all of them while the
+  Link is not `live`. The app follows the spec (story 17), which names only the ones that start
+  or stop a timer (`stop_pomodoro` joined them with spec #29): the other
   three cannot make the app and TaskNotes disagree, and the Bridge ignores one that no longer
   fits. Any Command is dropped with a warning while the broker connection is down, since it
   would be stale (older than the staleness timeout) by the time it arrived.

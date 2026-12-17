@@ -119,6 +119,10 @@ class Shown:
     now_y = BindableProperty()
     tasks = BindableProperty()
     back_text = BindableProperty()
+    chip = BindableProperty()
+    start_allowed = BindableProperty()
+    stop_allowed = BindableProperty()
+    confirm_stop = BindableProperty()
 
     def __init__(self) -> None:
         """Start on the disconnected Page, with the Link offline."""
@@ -150,6 +154,10 @@ class Shown:
         self.now_y = screen.now_y
         self.tasks = screen.tasks
         self.back_text = "" if screen.back_to is None else BACK_LABELS[screen.back_to]
+        self.chip = screen.chip
+        self.start_allowed = screen.start_allowed
+        self.stop_allowed = screen.stop_allowed
+        self.confirm_stop = screen.confirm_stop
 
 
 def _page(shown: Shown, page: Page) -> ui.element:
@@ -228,6 +236,10 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
     async def press() -> None:
         await desk.send(shown.control)
 
+    def hold() -> None:
+        if shown.stop_allowed:
+            desk.ask_stop()
+
     with _page(shown, Page.FOCUS):
         _ring(shown, FOCUS_RED, "FOCUS", QUIET, marker="countdown")
         ui.label("WORKING ON").classes("at caption").style("left: 560px; top: 84px")
@@ -235,18 +247,142 @@ def _focus(shown: Shown, desk: DeskApp) -> None:
             "left: 560px; top: 122px; width: 408px; font-size: 52px; font-weight: 700;"
             " line-height: 1.1"
         ).bind_text_from(shown, "task")
+        with (
+            ui.element("div")
+            .classes("at")
+            .mark("hold")
+            .style("left: 560px; top: 432px; width: 408px; height: 88px")
+            .on("pointerdown", js_handler=HOLD_START)
+            .on("pointerup", js_handler=HOLD_END)
+            .on("pointerleave", js_handler=HOLD_END)
+            .on("pointercancel", js_handler=HOLD_END)
+            .on("hold", hold)
+        ):
+            (
+                ui.button(on_click=press, color=None)
+                .props("flat no-caps unelevated")
+                .mark("control")
+                .style(
+                    f"width: 100%; height: 100%; border-radius: 20px; background: {SURFACE};"
+                    f" border: 1px solid {BORDER}; color: {INK}; font-size: 32px; font-weight: 500"
+                )
+                .bind_text_from(shown, "control_label")
+                .bind_icon_from(shown, "control_icon")
+                .bind_enabled_from(shown, "live")
+            )
+        ui.label("Hold to stop").classes("at").mark("hold-hint").style(
+            f"left: 560px; top: 526px; width: 408px; text-align: center; font-size: 20px;"
+            f" color: {QUIET}"
+        ).bind_visibility_from(shown, "stop_allowed")
+        _handle(desk)
+
+
+HOLD_MS = 1000
+"""How long the focus Page's button must be held to ask to stop the Pomodoro."""
+
+HOLD_START = f"""(e) => {{
+    const el = e.currentTarget;
+    clearTimeout(el.hdHold);
+    el.hdHeld = false;
+    el.hdHold = setTimeout(() => {{
+        el.hdHeld = true;
+        el.dispatchEvent(new CustomEvent("hold"));
+    }}, {HOLD_MS});
+}}"""
+"""Browser code for a press on the focus Page's button: a `hold` event once held long enough."""
+
+HOLD_END = """(e) => {
+    const el = e.currentTarget;
+    clearTimeout(el.hdHold);
+    if (el.hdHeld) {
+        el.hdHeld = false;
+        const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
+        window.addEventListener("click", swallow, { capture: true });
+        setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 300);
+    }
+}"""
+"""Browser code for a release: cancels a hold not yet due, and keeps a finished hold's release
+from also clicking Pause."""
+
+
+def _handle(desk: DeskApp) -> None:
+    """The handle at the bottom of a timer Page that shows the idle Pages (the board's swipe up)."""
+    (
+        ui.button("Agenda", icon="expand_less", on_click=desk.look_away, color=None)
+        .props("flat no-caps unelevated")
+        .classes("at small")
+        .mark("look-away")
+        .style(
+            f"left: 196px; top: 540px; width: 160px; height: 44px; border-radius: 22px;"
+            f" border: 1px solid {BORDER}; color: {QUIET}"
+        )
+    )
+
+
+def _chip(shown: Shown, desk: DeskApp) -> None:
+    """The countdown chip over the idle Pages while the user looks away; it returns to the timer."""
+    with (
+        ui.button(on_click=desk.look_back, color=None)
+        .props("flat no-caps unelevated")
+        .classes("at")
+        .mark("chip")
+        .style(
+            f"left: 432px; top: 24px; width: 160px; height: 48px; border-radius: 24px;"
+            f" background: {SURFACE}; border: 1px solid {BORDER}; color: {INK}; font-size: 28px;"
+            " font-weight: 700; z-index: 5"
+        )
+        .bind_text_from(shown, "time_left")
+        .bind_visibility_from(shown, "chip", backward=lambda chip: chip is not None)
+    ):
+        for page, color in ((Page.FOCUS, FOCUS_RED), (Page.BREAK, BREAK_GREEN)):
+            ui.icon("timer", size="26px").style(
+                f"color: {color}; margin-left: 8px"
+            ).bind_visibility_from(shown, "chip", value=page)
+
+
+def _confirm_stop(shown: Shown, desk: DeskApp) -> None:
+    """The confirmation to stop the Pomodoro, over the whole canvas while it is up."""
+    with (
+        ui.element("div")
+        .classes("at")
+        .mark("confirm-stop")
+        .style(
+            f"left: 0; top: 0; width: {WIDTH}px; height: {HEIGHT}px;"
+            " background: rgba(0, 0, 0, 0.7); z-index: 20"
+        )
+        .bind_visibility_from(shown, "confirm_stop"),
+        ui.element("div")
+        .classes("at")
+        .style(
+            f"left: 212px; top: 150px; width: 600px; height: 300px; border-radius: 24px;"
+            f" background: {SURFACE}; border: 1px solid {BORDER}"
+        ),
+    ):
+        ui.label("Stop this Pomodoro?").classes("at").style(
+            "left: 40px; top: 36px; font-size: 40px; font-weight: 700"
+        )
+        ui.label("The time worked so far is logged on the Task.").classes("at").style(
+            f"left: 40px; top: 100px; width: 520px; font-size: 26px; color: {INK_SOFT}"
+        )
         (
-            ui.button(on_click=press, color=None)
+            ui.button("Keep going", on_click=desk.keep_going, color=None)
             .props("flat no-caps unelevated")
             .classes("at")
-            .mark("control")
+            .mark("keep-going")
             .style(
-                f"left: 560px; top: 432px; width: 408px; height: 88px; border-radius: 20px;"
-                f" background: {SURFACE}; border: 1px solid {BORDER}; color: {INK};"
-                " font-size: 32px; font-weight: 500"
+                f"left: 40px; top: 196px; width: 250px; height: 72px; border-radius: 18px;"
+                f" background: {INK}; color: {BG}; font-size: 28px; font-weight: 700"
             )
-            .bind_text_from(shown, "control_label")
-            .bind_icon_from(shown, "control_icon")
+        )
+        (
+            ui.button("Stop and log", icon="stop", on_click=desk.stop, color=None)
+            .props("flat no-caps unelevated")
+            .classes("at")
+            .mark("stop")
+            .style(
+                f"left: 310px; top: 196px; width: 250px; height: 72px; border-radius: 18px;"
+                f" border: 1px solid {FOCUS_RED}; color: {FOCUS_RED}; font-size: 28px"
+            )
             .bind_enabled_from(shown, "live")
         )
 
@@ -311,6 +447,7 @@ def _break(shown: Shown, desk: DeskApp) -> None:
             )
             .bind_visibility_from(shown, "skip_break")
         )
+        _handle(desk)
 
 
 def _meeting_soon(shown: Shown, desk: DeskApp) -> None:
@@ -550,16 +687,16 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
 
 def _tasks(shown: Shown, desk: DeskApp) -> None:
     async def start(index: int) -> None:
-        # The list can shrink between the row being drawn and the click arriving.
+        # The list can shrink, or the user look away, between drawing the row and the click.
         task = _nth(shown.tasks, index)
-        if task is not None:
+        if task is not None and shown.start_allowed:
             await desk.send(CommandName.START_POMODORO, task.id)
 
     with _page(shown, Page.TASKS):
         ui.label("Today's tasks").classes("at h32").style("left: 48px; top: 30px")
         ui.label("Click one to start a Pomodoro").classes("at caption").style(
             "right: 48px; top: 36px; letter-spacing: 0"
-        )
+        ).bind_visibility_from(shown, "start_allowed")
         for index in range(MAX_ROWS):
             row = (
                 ui.button(on_click=lambda index=index: start(index), color=None)
@@ -574,7 +711,7 @@ def _tasks(shown: Shown, desk: DeskApp) -> None:
                 .bind_visibility_from(
                     shown, "tasks", backward=lambda t, index=index: index < len(t)
                 )
-                .bind_enabled_from(shown, "live")
+                .bind_enabled_from(shown, "start_allowed")
             )
             with row:
                 ui.label().classes("at ellipsis").style(
@@ -667,11 +804,25 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
 KEY_STEPS = {"ArrowLeft": -1, "ArrowRight": 1}
 """Keys that move between the idle Pages, and which way."""
 
+STOP_KEY = "s"
+"""With Shift held, the key that asks to stop the Pomodoro: the keyboard's long press on Pause."""
+
 
 def _on_key(desk: DeskApp, event: KeyEventArguments) -> None:
-    step = KEY_STEPS.get(event.key.name)
-    if step is not None and event.action.keydown:
-        desk.turn(step)
+    if not event.action.keydown:
+        return
+    name = event.key.name
+    actions: dict[str, Callable[[], None]] = {
+        "ArrowDown": desk.look_away,
+        "ArrowUp": desk.look_back,
+        "Escape": desk.escape,
+    }
+    if name in KEY_STEPS:
+        desk.turn(KEY_STEPS[name])
+    elif name in actions:
+        actions[name]()
+    elif name.lower() == STOP_KEY and event.modifiers.shift:
+        desk.ask_stop()
 
 
 PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (
@@ -709,7 +860,9 @@ def install(desk: DeskApp, window: DeskWindow | None = None) -> Callable[[], Non
         with ui.element("div").classes("canvas"):
             for build in PAGES:
                 build(shown, desk)
+            _chip(shown, desk)
             _link_badge(shown)
+            _confirm_stop(shown, desk)
             if window is not None:
                 _on_top_toggle(window)
         ui.keyboard(on_key=lambda event: _on_key(desk, event), ignore=[])

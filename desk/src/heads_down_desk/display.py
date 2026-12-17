@@ -15,6 +15,11 @@ when a Finished message is due: once per countdown that runs out while the Link 
 Idle has three Pages: the agenda, today's Tasks and now playing, and disconnected two: the
 clock and now playing. Which one is up is the user's choice; it starts on the first each time
 its Mode comes on screen and stays put while States arrive.
+
+From the focus and Break Pages the user can look away: the idle Pages show over the running
+countdown, with a chip that returns to it, and Task rows start nothing. From the focus Page the
+user can ask to stop the Pomodoro, which shows a confirmation. Both end by themselves when the
+Mode on screen changes.
 """
 
 import math
@@ -94,6 +99,9 @@ OFFLINE_PAGES = (Page.DISCONNECTED, Page.NOW_PLAYING)
 MODE_PAGES = {Mode.IDLE: IDLE_PAGES, Mode.DISCONNECTED: OFFLINE_PAGES}
 """The Modes with more than one Page."""
 
+LOOK_AWAY_MODES = frozenset({Mode.FOCUS, Mode.BREAK})
+"""The Modes whose countdown the user can look away from, to the idle Pages."""
+
 MAX_ROWS = 5
 """At most this many agenda entries and Tasks are shown, as on the board."""
 
@@ -154,6 +162,13 @@ class Screen:
         offer: The id of the Task after-meeting offers to start, `None` when nothing is queued.
         back_to: The Page the back link returns to, within the Mode on screen, or `None` on its
             first Page.
+        chip: While the user looks away, the timer Page the countdown chip returns to (focus or
+            Break), with the countdown in `time_left`; `None` otherwise.
+        start_allowed: Whether Task rows start a Pomodoro: the Link is live and the user is not
+            looking away from a running one.
+        stop_allowed: Whether holding the focus Page's button asks to stop the Pomodoro: the Link
+            is live.
+        confirm_stop: Whether the confirmation to stop the Pomodoro is up.
     """
 
     page: Page
@@ -175,6 +190,10 @@ class Screen:
     pause_for_meeting: bool = False
     offer: str | None = None
     back_to: Page | None = None
+    chip: Page | None = None
+    start_allowed: bool = False
+    stop_allowed: bool = False
+    confirm_stop: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +362,8 @@ class Display:
         self._heard_at: datetime | None = None
         self._shown_mode: Mode | None = None
         self._choice = 0
+        self._looking_away = False
+        self._confirming = False
         self._started_at: datetime | None = None
         self._finished_for: datetime | None = None
 
@@ -423,22 +444,72 @@ class Display:
         if self.link(now) is not Link.LIVE:
             self._fresh = False
 
+    def _pages(self) -> tuple[Page, ...]:
+        """Return the Pages the user moves through: the idle Pages while looking away."""
+        return IDLE_PAGES if self._looking_away else MODE_PAGES.get(self._shown_mode, ())
+
     def turn(self, step: int) -> None:
         """Move `step` Pages forward (or back, when negative) within the Mode on screen.
 
-        Only idle and disconnected have more than one Page; the move stops at either end.
+        Only idle and disconnected have more than one Page, and focus and Break while the user
+        looks away; the move stops at either end.
         """
-        pages = MODE_PAGES.get(self._shown_mode, (None,))
-        self._choice = max(0, min(len(pages) - 1, self._choice + step))
+        last = max(0, len(self._pages()) - 1)
+        self._choice = max(0, min(last, self._choice + step))
+
+    def look_away(self) -> None:
+        """Show the idle Pages over the countdown, from the focus or Break Page only.
+
+        It starts on the agenda and lasts until `look_back` or until the Mode on screen changes.
+        """
+        if self._shown_mode in LOOK_AWAY_MODES and not self._looking_away and not self._confirming:
+            self._looking_away = True
+            self._choice = 0
+
+    def look_back(self) -> None:
+        """Return from looking away to the countdown's own Page."""
+        if self._looking_away:
+            self._looking_away = False
+            self._choice = 0
+
+    def ask_stop(self, now: datetime) -> None:
+        """Show the confirmation to stop the Pomodoro, from the focus Page while the Link is live.
+
+        It closes on `keep_going` or by itself when the Mode on screen changes.
+        """
+        if (
+            self._shown_mode is Mode.FOCUS
+            and not self._looking_away
+            and self.link(now) is Link.LIVE
+        ):
+            self._confirming = True
+
+    def keep_going(self) -> None:
+        """Close the confirmation to stop the Pomodoro."""
+        self._confirming = False
+
+    def escape(self) -> None:
+        """Close the confirmation to stop if it is up, else return from looking away."""
+        if self._confirming:
+            self._confirming = False
+        else:
+            self.look_back()
 
     def screen(self, now: datetime) -> Screen:
         """Return what to show at `now`."""
         self._judge(now)
         link = self.link(now)
         page = self._page(now, link)
-        pages = MODE_PAGES.get(self._shown_mode, ())
-        back_to = pages[self._choice - 1] if self._choice > 0 else None
-        return replace(page, link=link, back_to=back_to)
+        pages = self._pages()
+        live = link is Link.LIVE
+        return replace(
+            page,
+            link=link,
+            back_to=pages[self._choice - 1] if self._choice > 0 else None,
+            start_allowed=live and page.chip is None,
+            stop_allowed=live and page.page is Page.FOCUS,
+            confirm_stop=self._confirming,
+        )
 
     def _shows_state(self, state: State, now: datetime, link: Link) -> bool:
         """Whether the State's own Page is up, rather than the disconnected clock."""
@@ -455,12 +526,18 @@ class Display:
         if mode is not self._shown_mode:
             self._shown_mode = mode
             self._choice = 0  # a Mode starts on its first Page each time it comes on screen
+            self._looking_away = False  # a Mode change returns to its own Page
+            self._confirming = False
         if state is None or mode is Mode.DISCONNECTED:
             if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
                 return Screen(Page.NOW_PLAYING)
             date, time = local_date_time(now)
             return Screen(Page.DISCONNECTED, date=date, time=time)
-        return self._mode_screen(state, now, link)
+        screen = self._mode_screen(state, now, link)
+        if self._looking_away:
+            idle = agenda_screen(state, IDLE_PAGES[self._choice], now)
+            return replace(idle, time_left=screen.time_left, chip=screen.page)
+        return screen
 
     def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:
         match state:

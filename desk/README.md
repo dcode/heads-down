@@ -23,6 +23,18 @@ back to the agenda; and the three idle Pages:
 Move between them with the footer links (`‹ Agenda`, `Tasks ›`, ...) or the Left and Right arrow
 keys. Idle always begins on the agenda, and the Page you pick stays while new States arrive.
 
+During a Pomodoro or a Break, click the "Agenda" handle under the countdown, or press Down, to
+look at the idle Pages without stopping anything. A countdown chip at the top keeps running; click
+it, or press Up or Escape, to go back. Tasks can't be started while you look away. When the Mode
+changes (the countdown ends, a Break starts, a Meeting breaks in), the window goes to the new Page
+by itself.
+
+To stop a Pomodoro early, hold Pause (or Resume) for about a second, or press **Shift+S**. A
+confirmation offers "Keep going" (Escape does the same) or "Stop and log", which sends
+`stop_pomodoro`: the Bridge stops the Pomodoro and logs the time worked on the Task
+([ADR 0005](../docs/adr/0005-stop-pomodoro-logs-the-time-worked.md)). Stopping works only while
+the Link is live, and the confirmation closes by itself if the Mode changes.
+
 Every Mode has its Page. See [docs/ROADMAP.md](../docs/ROADMAP.md) for what is still to check
 by hand.
 
@@ -41,11 +53,11 @@ Delete that file to go back to the default size and placement.
 It judges the Link to the Bridge itself, by the rules in
 [docs/CONTRACT.md](../docs/CONTRACT.md#display-rules). Whenever the Link isn't live a corner
 indicator says "Bridge not responding" (no State or heartbeat for 30 s) or "Bridge offline" (the
-Bridge said so, or the app has lost the broker), and Pause, Resume and starting a Pomodoro are
-disabled. A running countdown carries on; with nothing counting down the window shows a clock with
-a banner. After losing the broker, including after the computer sleeps, the app reconnects by
-itself every 5 seconds. A countdown that ran out while it was away is not shown again until the
-Bridge sends a fresh State.
+Bridge said so, or the app has lost the broker), and Pause, Resume, stopping and starting a
+Pomodoro are disabled. A running countdown carries on; with nothing counting down the window
+shows a clock with a banner. After losing the broker, including after the computer sleeps, the
+app reconnects by itself every 5 seconds. A countdown that ran out while it was away is not
+shown again until the Bridge sends a fresh State.
 
 A Pomodoro or Break that runs out while the Link isn't live is reported to the Bridge as soon as
 the app reaches the broker again, with the time it really started (kept across a pause and

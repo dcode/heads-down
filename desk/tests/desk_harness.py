@@ -201,3 +201,37 @@ def finished(broker: InMemoryBroker) -> list[Finished]:
         for m in broker.published
         if m.topic == FINISHED_TOPIC.name and m.qos == FINISHED_TOPIC.qos and not m.retain
     ]
+
+
+def rest(
+    clock: FakeClock,
+    *,
+    left_s: int = 300,
+    next_task: TaskRef | None = None,
+    skip_allowed: bool = False,
+) -> State:
+    """A break State with `left_s` to go."""
+    timer = Timer(
+        TimerKind.BREAK, TimerStatus.RUNNING, 300, ends_at=clock.now() + timedelta(seconds=left_s)
+    )
+    return State(
+        Mode.BREAK, clock.now(), timer=timer, task=next_task, skip_break_allowed=skip_allowed
+    )
+
+
+def press(user: User, key: str, action: str = "keydown", *, shift: bool = False) -> None:
+    """Press (or release) a key anywhere in the window, with Shift held if `shift`."""
+    user.find(ui.keyboard).trigger(
+        "key",
+        {
+            "action": action,
+            "key": key,
+            "code": key,
+            "location": 0,
+            "repeat": False,
+            "altKey": False,
+            "ctrlKey": False,
+            "metaKey": False,
+            "shiftKey": shift,
+        },
+    )
