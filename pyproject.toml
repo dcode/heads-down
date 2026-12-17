@@ -59,6 +59,11 @@ exclude = ["src/heads_down/sim.py", "src/heads_down/sim_bridge.py", "src/heads_d
 installer = "uv"
 dependency-groups = ["dev"]
 
+# The `dev` group names the desktop app, which only uv's workspace knows; without this, hatch
+# looks for `heads-down-desk` on PyPI. Hatch installs the member in editable mode.
+[tool.hatch.envs.default.workspace]
+members = ["desk"]
+
 [tool.hatch.envs.default.scripts]
 types = "ty check {args}"
 sim = "python -m heads_down.sim {args}"

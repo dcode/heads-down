@@ -3,7 +3,7 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-17
 
 ## Where things stand
 
@@ -93,6 +93,10 @@ Last updated: 2026-12-07
       broker clears a retained message on an empty retained one; now playing's back link reads
       "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
       the unreachable placeholder Page and unclear names cleaned up
+- [x] `hatch run` scripts work again: since #20 the default hatch environment failed to build,
+      because the `dev` group names `heads-down-desk` and hatch looked for it on PyPI. The
+      environment now lists `desk` as a hatch workspace member (needs a hatch with workspace
+      support; checked with 1.18.2). CI uses only `uv`, so it never noticed
 
 ## Confirm against the real thing
 
