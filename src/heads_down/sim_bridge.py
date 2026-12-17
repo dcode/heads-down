@@ -205,6 +205,8 @@ class FakeBridge:
                     ends_at=now + timedelta(seconds=timer.remaining_s),
                     remaining_s=None,
                 )
+            case CommandName.STOP_POMODORO if self._mode is Mode.FOCUS:
+                self.set_mode(Mode.IDLE, now)
             case CommandName.SKIP_BREAK if self._mode is Mode.BREAK:
                 self.set_mode(Mode.IDLE, now)
             case CommandName.DISMISS if self._mode is Mode.AFTER_MEETING:

@@ -322,6 +322,7 @@ async def test_only_a_readable_overlapping_entry_the_bridge_wrote_covers_the_int
     note = NOTE.replace(
         "status: open\n",
         "status: open\ntimeEntries:\n"
+        "  - not an entry\n"
         "  - startTime: '2026-01-05T08:01:00.000Z'\n"
         "    endTime: '2026-01-05T08:20:00.000Z'\n"
         "    description: tracked by hand\n"
@@ -336,4 +337,24 @@ async def test_only_a_readable_overlapping_entry_the_bridge_wrote_covers_the_int
     await send(display, finished())
 
     assert read(vault).count(ENTRY) == 1
+    run.cancel()
+
+
+async def test_an_overlapping_stopped_early_entry_also_covers_the_interval(
+    make_bridge: MakeBridge, vault: TempVault, display: FakeMqttClient
+) -> None:
+    note = NOTE.replace(
+        "status: open\n",
+        "status: open\ntimeEntries:\n"
+        "  - startTime: '2026-01-05T08:00:00.000Z'\n"
+        "    endTime: '2026-01-05T08:10:00.000Z'\n"
+        "    description: 'heads-down: Pomodoro stopped early'\n",
+    )
+    vault.write_task(TASK, note)
+    run = asyncio.create_task(make_bridge().run())
+    await settle()
+
+    await send(display, finished())
+
+    assert read(vault) == note
     run.cancel()

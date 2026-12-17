@@ -93,13 +93,17 @@ not `live`. It is in the schema so the display can reuse the same types.
 | `dismiss` | forbidden | Leave `after-meeting` and return to `idle` |
 | `skip_break` | forbidden | End the Break early and return to `idle`; honored only when the Bridge's `allow_skip_break` option is on |
 | `not_now` | forbidden | Dismiss the Break-in: leave `meeting-soon` for that Meeting and leave the Pomodoro as it is |
+| `stop_pomodoro` | forbidden | End the Pomodoro early, log the time worked on its Task and return to `idle` with no Break; honored only in `focus` (running or paused) |
 
-Pause, Resume and `start_pomodoro` are only sent while the Link is `live` (see
+Pause, Resume, `start_pomodoro` and `stop_pomodoro` are only sent while the Link is `live` (see
 [Display rules](#indicator-and-controls)). The Bridge ignores a Command that does not fit the
 current Mode and republishes the State.
 
-`skip_break` was added after v1 shipped; it is additive, so older Bridges simply ignore it. The
-display shows its Skip break button only while the State has `skip_break_allowed`.
+`skip_break` and `stop_pomodoro` were added after v1 shipped; they are additive, so older Bridges
+simply ignore them. The display shows its Skip break button only while the State has
+`skip_break_allowed`. On `stop_pomodoro` the Bridge stops the TaskNotes Session (recorded as
+interrupted) and appends a `heads-down:` time entry for the time worked, pauses excluded, unless
+it is under a minute (see DESIGN.md and ADR 0005).
 
 ## Finished
 
@@ -182,11 +186,12 @@ clock with the date and a banner. Otherwise it shows the State's Mode. So:
 
 - Whenever the Link is not `live`, every Page carries a corner indicator: "Bridge not responding"
   for `stale`, "Bridge offline" for `offline`. The `disconnected` banner says the same.
-- `pause`, `resume` and `start_pomodoro` are sent only while the Link is `live`; their controls
-  (Pause, Resume, "Pause for meeting", "Yes, start", Task rows) are disabled or hidden otherwise.
-  A display may send `dismiss`, `skip_break` and `not_now` whenever it is connected: they cannot
-  make the display and TaskNotes disagree, and the Bridge ignores one that no longer fits. (The
-  board drops all six while the Link is not `live`; both are within this rule.)
+- `pause`, `resume`, `start_pomodoro` and `stop_pomodoro` are sent only while the Link is `live`;
+  their controls (Pause, Resume, "Pause for meeting", "Yes, start", Task rows, holding Pause to
+  stop) are disabled or hidden otherwise. A display may send `dismiss`, `skip_break` and `not_now`
+  whenever it is connected: they cannot make the display and TaskNotes disagree, and the Bridge
+  ignores one that no longer fits. (The board drops all of them while the Link is not `live`; both
+  are within this rule.)
 - "Pause for meeting" is shown only while the `meeting-soon` timer is running and the Link is
   `live`. Skip break is shown only while `skip_break_allowed`. On `after-meeting`, the offer and
   "Yes, start" are shown only when the State has a `task`.

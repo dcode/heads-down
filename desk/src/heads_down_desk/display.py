@@ -53,7 +53,14 @@ LINK_TEXT = {
 }
 """What the indicator and the disconnected banner say for each Link."""
 
-NEEDS_LIVE = frozenset({CommandName.PAUSE, CommandName.RESUME, CommandName.START_POMODORO})
+NEEDS_LIVE = frozenset(
+    {
+        CommandName.PAUSE,
+        CommandName.RESUME,
+        CommandName.START_POMODORO,
+        CommandName.STOP_POMODORO,
+    }
+)
 """Commands sent only while the Link is live, so the display and TaskNotes cannot diverge."""
 
 

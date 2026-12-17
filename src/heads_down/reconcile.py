@@ -1,10 +1,11 @@
-"""Records Pomodoros that finished while the Bridge was away and TaskNotes has no Session for.
+"""Records Pomodoros as time entries: finished while the Bridge was away, or stopped early.
 
 TaskNotes has no endpoint that completes a Pomodoro, so the Bridge cannot create a Session. It
 appends a time entry to the Task note's frontmatter instead (`timeEntries`, the list TaskNotes
 itself reads for tracked time). The entry carries a `heads-down:` description; any such entry that
 overlaps the interval covers it, so a repeated message, or the same Pomodoro reported by a second
 display with a slightly different start time, is recognized and nothing is written twice.
+A Pomodoro stopped early from the display gets an entry for the time worked (`record_stopped`).
 The frontmatter is edited with a round-trip YAML parse, so formatting, comments and the note body
 are left as they were.
 """
@@ -12,7 +13,7 @@ are left as they were.
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 from typing import TYPE_CHECKING, Any
 
@@ -29,7 +30,11 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-ENTRY_MARKER = "heads-down: Pomodoro finished while the Bridge was away"
+MARKER_PREFIX = "heads-down:"
+ENTRY_MARKER = f"{MARKER_PREFIX} Pomodoro finished while the Bridge was away"
+STOPPED_MARKER = f"{MARKER_PREFIX} Pomodoro stopped early"
+MIN_WORKED_S = 60
+"""A stopped Pomodoro with less time worked than this is not worth an entry."""
 _FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)---[ \t]*(?=\r?\n|\Z)", re.DOTALL)
 
 
@@ -94,8 +99,24 @@ class Reconciler:
             log.warning("cannot check TaskNotes Sessions yet: %s", error)
             return False
         if not covered:
-            self._record(interval)
+            self._record(interval, ENTRY_MARKER)
         return True
+
+    def record_stopped(self, task_id: str, stopped_at: datetime, worked_s: int) -> None:
+        """Record the time worked on a Pomodoro stopped early, unless it is under a minute.
+
+        The entry ends when the Pomodoro was stopped and is as long as the time worked, so the
+        Task's tracked time leaves out the time spent paused.
+
+        Args:
+            task_id: The Task's path in the vault.
+            stopped_at: When the Pomodoro was stopped.
+            worked_s: Seconds the Pomodoro ran, pauses excluded.
+        """
+        if worked_s < MIN_WORKED_S:
+            return
+        interval = _Interval(task_id, stopped_at - timedelta(seconds=worked_s), stopped_at)
+        self._record(interval, STOPPED_MARKER)
 
     async def _covered(self, interval: _Interval) -> bool:
         days = {interval.start.astimezone().date(), interval.end.astimezone().date()}
@@ -119,14 +140,14 @@ class Reconciler:
             return False
         return start < interval.end and interval.start < end
 
-    def _record(self, interval: _Interval) -> None:
+    def _record(self, interval: _Interval, description: str) -> None:
         path = (self._vault / interval.task).resolve()
         if not path.is_relative_to(self._vault) or not path.is_file():
             log.warning("no Task note to record the Pomodoro on: %s", interval.task)
             return
         try:
             text = path.read_text(encoding="utf-8")
-            updated = self._with_entry(text, interval)
+            updated = self._with_entry(text, interval, description)
         except OSError, UnicodeDecodeError, YAMLError, ValueError:
             log.warning("cannot read the Task note to record the Pomodoro: %s", interval.task)
             return
@@ -137,7 +158,7 @@ class Reconciler:
         temporary.replace(path)
         log.info("recorded a Pomodoro on %s", interval.task)
 
-    def _with_entry(self, text: str, interval: _Interval) -> str | None:
+    def _with_entry(self, text: str, interval: _Interval, description: str) -> str | None:
         """Return `text` with the entry added, or None if it cannot or need not be."""
         match = _FRONTMATTER.match(text)
         if match is None:
@@ -158,7 +179,7 @@ class Reconciler:
             {
                 "startTime": _stamp(interval.start),
                 "endTime": _stamp(interval.end),
-                "description": ENTRY_MARKER,
+                "description": description,
             }
         )
         out = StringIO()
@@ -172,7 +193,10 @@ class Reconciler:
         Two displays can report one Pomodoro with start times a little apart, so an overlapping
         entry of ours on the same Task note covers the interval, not only one with the same start.
         """
-        if not isinstance(entry, dict) or entry.get("description") != ENTRY_MARKER:
+        if not isinstance(entry, dict):
+            return False
+        description = entry.get("description")
+        if not isinstance(description, str) or not description.startswith(MARKER_PREFIX):
             return False
         start = _parse(entry.get("startTime"))
         end = _parse(entry.get("endTime"))

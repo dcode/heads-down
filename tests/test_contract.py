@@ -203,6 +203,7 @@ COMMANDS = {
     "dismiss": Command(CommandName.DISMISS, T0),
     "skip_break": Command(CommandName.SKIP_BREAK, T0),
     "not_now": Command(CommandName.NOT_NOW, T0),
+    "stop_pomodoro": Command(CommandName.STOP_POMODORO, T0),
     "start_pomodoro": Command(CommandName.START_POMODORO, T0, task_id=TASK.id),
 }
 
@@ -217,6 +218,7 @@ def test_command_round_trips(command: Command) -> None:
     [
         {"v": 1, "command": "start_pomodoro", "sent_at": "2026-01-05T09:00:00Z"},
         {"v": 1, "command": "pause", "sent_at": "2026-01-05T09:00:00Z", "task_id": "a"},
+        {"v": 1, "command": "stop_pomodoro", "sent_at": "2026-01-05T09:00:00Z", "task_id": "a"},
         {"v": 1, "command": "dance", "sent_at": "2026-01-05T09:00:00Z"},
         {"v": 1, "command": "pause", "sent_at": "2026-01-05T09:00:00"},
         {"v": 1, "command": "pause"},

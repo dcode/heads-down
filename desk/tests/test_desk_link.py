@@ -227,7 +227,7 @@ async def test_a_recent_retained_state_after_reconnecting_is_live(
     await user.should_not_see("Bridge not responding")
 
 
-async def test_pause_and_resume_are_never_sent_unless_live(
+async def test_pause_resume_and_stop_are_never_sent_unless_live(
     desk: DeskApp, user: User, bridge: FakeMqttClient, broker: InMemoryBroker, clock: FakeClock
 ):
     await publish_state(bridge, focus(clock))
@@ -235,6 +235,7 @@ async def test_pause_and_resume_are_never_sent_unless_live(
 
     await desk.send(CommandName.PAUSE)
     await desk.send(CommandName.RESUME)
+    await desk.send(CommandName.STOP_POMODORO)
 
     assert commands(broker) == []
 

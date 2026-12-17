@@ -115,6 +115,27 @@ def test_a_break_can_be_skipped_and_says_so(bridge: FakeBridge) -> None:
     assert bridge.state(T0).mode is Mode.IDLE
 
 
+def test_stop_pomodoro_ends_a_running_or_paused_pomodoro_with_no_break(
+    bridge: FakeBridge,
+) -> None:
+    bridge.apply(cmd(CommandName.START_POMODORO, TASK_ID), T0)
+    assert bridge.apply(cmd(CommandName.STOP_POMODORO), T0)
+    assert bridge.state(T0).mode is Mode.IDLE
+    bridge.apply(cmd(CommandName.START_POMODORO, TASK_ID), T0)
+    bridge.apply(cmd(CommandName.PAUSE), T0)
+    assert bridge.apply(cmd(CommandName.STOP_POMODORO), T0)
+    state = bridge.state(T0 + timedelta(seconds=sim_bridge.POMODORO_S))
+    assert state.mode is Mode.IDLE
+    assert state.timer is None
+
+
+@pytest.mark.parametrize("mode", [Mode.IDLE, Mode.BREAK, Mode.MEETING_SOON, Mode.AFTER_MEETING])
+def test_stop_pomodoro_is_ignored_outside_focus(bridge: FakeBridge, mode: Mode) -> None:
+    bridge.set_mode(mode, T0)
+    assert not bridge.apply(cmd(CommandName.STOP_POMODORO), T0)
+    assert bridge.state(T0).mode is mode
+
+
 def test_not_now_dismisses_the_break_in_and_keeps_the_pomodoro(bridge: FakeBridge) -> None:
     bridge.set_mode(Mode.MEETING_SOON, T0)
     assert not bridge.apply(cmd(CommandName.DISMISS), T0)
@@ -210,6 +231,13 @@ def test_post_command_applies_it(bridge: FakeBridge) -> None:
     assert status == 202
     assert bridge.state(T0).mode is Mode.FOCUS
     assert bridge.received == [command]
+
+
+def test_post_stop_pomodoro_returns_to_idle(bridge: FakeBridge) -> None:
+    request(bridge, "POST", "/command", cmd(CommandName.START_POMODORO, TASK_ID).to_json())
+    status, _ = request(bridge, "POST", "/command", cmd(CommandName.STOP_POMODORO).to_json())
+    assert status == 202
+    assert bridge.state(T0).mode is Mode.IDLE
 
 
 def test_ignored_command_is_still_accepted_and_recorded(bridge: FakeBridge) -> None:

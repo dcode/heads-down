@@ -33,7 +33,7 @@ Last updated: 2026-12-16
 - [x] Fake broker serves several MQTT clients: topic routing, retained messages on subscribe,
       last wills and persistent sessions, so a second display can share it (#18, part of #17)
 - [x] Documentation site (Zensical, `docs/site`) with screenshots captured from the simulator
-- [x] Glossary, ADRs 0001–0004 and the design spec
+- [x] Glossary, ADRs 0001–0005 and the design spec
 - [x] MQTT contract v1 ([CONTRACT.md](CONTRACT.md)) and the Bridge test harness (#3)
 - [x] Bridge skeleton: TOML config, keychain secrets, TLS MQTT, online/will, heartbeat (#4)
 - [x] Focus: start, pause and resume a Pomodoro, signed webhooks and status polling (#7)
@@ -93,6 +93,11 @@ Last updated: 2026-12-16
       broker clears a retained message on an empty retained one; now playing's back link reads
       "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
       the unreachable placeholder Page and unclear names cleaned up
+- [x] `stop_pomodoro` Command (#30, part of #29): in `focus` (running or paused) the Bridge stops
+      the TaskNotes Pomodoro, logs the time worked (planned length minus time left, so pauses are
+      left out; nothing under a minute) as a `heads-down:` time entry on the Task, and returns to
+      `idle` with no Break; ignored in other Modes. The fake Bridge honors it over HTTP and MQTT,
+      and the desktop app sends it only while the Link is live (its controls are #32). ADR 0005
 - [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
       for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
       `.local` name, in a server certificate reissued from the same CA; prints the board's
@@ -163,7 +168,15 @@ environment. Give the exact command to run, and tick each one when it is checked
       list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
-      `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+      `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer,
+      and `stop_pomodoro` on a paused Pomodoro).
+- [ ] `stop_pomodoro` against the real TaskNotes: with the Bridge running, start a Pomodoro, let
+      it run a few minutes, pause it for a minute or two, then send `stop_pomodoro` (from the fake
+      broker or, once #31/#32 land, the display). Check that (1) the Task note gets one
+      `heads-down: Pomodoro stopped early` entry as long as the time worked, pauses excluded;
+      (2) TaskNotes' own time tracking did not also log the Pomodoro (it would then count twice);
+      (3) TaskNotes does not start a Break after the stop (with "auto-start breaks" on, a Break it
+      reports would be shown); (4) `timeRemaining` is still the time left while paused.
 - [x] Timer cues on the board's speaker: a chirp when a Pomodoro starts, three beeps when a
       countdown reaches zero (checked with the speaker that came with the board, 2026-12-16).
 

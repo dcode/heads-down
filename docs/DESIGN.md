@@ -136,6 +136,16 @@ sends Finished through `transmit_finished`, so `device.yaml` only has to wire MQ
   first of today's Tasks other than the one just worked on. `skip_break` is honored only when
   `allow_skip_break` is on (default off), and the State's `skip_break_allowed` tells the display
   whether to show the button.
+- **Stopping a Pomodoro early** (`stop_pomodoro`, honored only in `focus`, running or paused):
+  the Bridge reads `/api/pomodoro/status`, calls `POST /api/pomodoro/stop` (TaskNotes records the
+  Session as `interrupted`) and appends a `heads-down: Pomodoro stopped early` entry to the Task
+  note's `timeEntries` through `reconcile.py`, then publishes `idle`. The time worked is the
+  planned length minus the time left in that status, so pauses are left out; the entry ends at
+  the stop and is that long, and under a minute is not logged. No Break follows: only a
+  `pomodoro.completed` webhook starts one. If TaskNotes cannot be read or will not stop, nothing is
+  logged and the State is republished; if the status already shows no Pomodoro (stopped in
+  Obsidian), nothing is stopped or logged. Stopping logs the time rather than discarding it
+  because the work happened ([ADR 0005](adr/0005-stop-pomodoro-logs-the-time-worked.md)).
 - **Pause and resume** are not webhook events in TaskNotes, so the Bridge sends them itself and
   polls Pomodoro status every few seconds.
 
