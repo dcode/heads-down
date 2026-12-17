@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 LOCAL_DATETIME = "%Y-%m-%dT%H:%M"
 DEFAULT_DAILY_FORMAT = "YYYY-MM-DD"  # Obsidian's Daily notes default, in Moment.js tokens
 PERIODIC_NOTES = "periodic-notes"
+TASKNOTES_SETTINGS = ".obsidian/plugins/tasknotes/data.json"
+DEFAULT_POMODORO_MINUTES = 25  # TaskNotes' own default `pomodoroWorkDuration`
 
 log = logging.getLogger(__name__)
 
@@ -162,6 +164,18 @@ class VaultReader:
         items = [meeting.to_agenda_item() for meeting in self.meetings(day) if not meeting.skipped]
         items += self.time_blocks(day)
         return tuple(sorted(items, key=lambda item: (item.start, item.end)))
+
+    def pomodoro_minutes(self) -> int:
+        """Return TaskNotes' Pomodoro length in minutes, from its settings in the vault.
+
+        TaskNotes' HTTP API does not expose its settings; Obsidian saves them in the vault as
+        they change. Missing or unusable settings give TaskNotes' default.
+        """
+        settings = self._json(TASKNOTES_SETTINGS)
+        minutes = settings.get("pomodoroWorkDuration") if isinstance(settings, dict) else None
+        if isinstance(minutes, (int, float)) and not isinstance(minutes, bool) and minutes >= 1:
+            return int(minutes)
+        return DEFAULT_POMODORO_MINUTES
 
     def _daily_note(self, day: date) -> Path:
         folder, name = self._daily_settings()

@@ -56,7 +56,7 @@ wire.
 | `timer` | Timer or null | See below |
 | `task` | `{id, title}` or null | `id` is the TaskNotes task path |
 | `meeting` | `{title, start, end}` or null | Local `YYYY-MM-DDTHH:MM`; `end` is always present (the Bridge fills in its default) |
-| `agenda` | list | `{kind: meeting or timeblock, title, start, end}`, `HH:MM` |
+| `agenda` | list | `{kind: meeting or timeblock, title, start, end, task_id?}`, `HH:MM`; `task_id` (the TaskNotes path) marks a Time block that is a Task scheduled at that time |
 | `tasks` | list of `{id, title}` | Startable Tasks for the idle Page |
 | `skip_break_allowed` | boolean, optional | True only in `break`, when the Bridge would honor `skip_break`; absent means false |
 
@@ -100,6 +100,10 @@ current Mode and republishes the State.
 
 `skip_break` was added after v1 shipped; it is additive, so older Bridges simply ignore it. The
 display shows its Skip break button only while the State has `skip_break_allowed`.
+
+An agenda entry's `task_id` was added after v1 shipped. It is additive: an older display ignores
+it and draws a scheduled Task as a plain Time block. A new `kind` would not have been, since a
+display rejects a kind it does not know.
 
 ## Finished
 

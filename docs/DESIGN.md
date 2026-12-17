@@ -379,6 +379,16 @@ Findings, probe results and context that explain the decisions above.
 - TaskNotes' HTTP API is desktop-only, disabled by default and needs a bearer token. Its docs
   disagree about binding to loopback only, so the design assumes the Bridge and TaskNotes share a
   host.
+- **Timed scheduled Tasks join the agenda (2026-12-17).** TaskNotes keeps a scheduled time in
+  the Task note's own `scheduled` (`YYYY-MM-DDTHH:MM`, local; an offset is converted), not in the
+  daily note, so the Bridge takes them from the idle Task query it already makes. Each is a Time
+  block with `task_id`, the contract's additive field, rather than a new kind, which older
+  displays would reject. It lasts the Task's `timeEstimate` minutes, else one Pomodoro:
+  TaskNotes' `pomodoroWorkDuration`, read from `.obsidian/plugins/tasknotes/data.json` because
+  the HTTP API does not expose settings (default 25). A Task scheduled for the whole day stays
+  off the agenda. The desktop app draws them in violet with "· task"; the board shows them as
+  plain Time blocks until its UI learns `task_id`. Overlapping entries are drawn over each other,
+  as Meetings over Time blocks already are.
 - Time blocks live under `timeblocks` in the daily note's frontmatter, with `HH:MM` times
   (TaskNotes' `TimeBlock`: `id`, `title`, `startTime`, `endTime`). TaskNotes finds the daily note
   through `obsidian-daily-notes-interface`: the Periodic Notes plugin's `daily` settings when that

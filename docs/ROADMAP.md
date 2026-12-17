@@ -21,8 +21,8 @@ Last updated: 2026-12-17
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** confirm Time blocks on the real vault, decide whether timed scheduled Tasks
-  belong on the agenda, then #15 (board config).
+- **Next action:** confirm Time blocks and timed scheduled Tasks on the real vault, then #15
+  (board config).
 
 ## Done
 
@@ -98,6 +98,10 @@ Last updated: 2026-12-17
       because the `dev` group names `heads-down-desk` and hatch looked for it on PyPI. The
       environment now lists `desk` as a hatch workspace member (needs a hatch with workspace
       support; checked with 1.18.2). CI uses only `uv`, so it never noticed
+- [x] Timed scheduled Tasks on the agenda: a Task TaskNotes scheduled at a time today is a Time
+      block with the contract's new optional `task_id`, lasting its time estimate or one Pomodoro
+      (TaskNotes' work length from its settings in the vault); violet with "· task" in the
+      desktop app
 
 ## Confirm against the real thing
 
@@ -173,6 +177,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.
 - [ ] `POST /api/pomodoro/stop` on a paused Pomodoro: TaskNotes records the Session as
       `interrupted` and `/api/pomodoro/status` then reports no Pomodoro (the after-meeting offer).
+- [ ] Timed scheduled Tasks on the real agenda: schedule a Task at a time today in TaskNotes, with
+      and without a time estimate, and check that within about 10 s it shows on the agenda in
+      violet, from that time, lasting the estimate or one Pomodoro.
 - [ ] The meeting-soon row with a long Task title: the title shortens with "…" on one line inside
       the box and "· m:ss left" stays whole (checked headless in Chromium, 2026-12-17; the first
       real run wrapped it onto a second line outside the box). Check it in the native window.
@@ -192,7 +199,9 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 4. Board: on meeting-soon, `lbl_meeting_running` shortens the whole line with `long_mode: DOT`,
    so a long Task title hides the time left. Split it as the desktop app now does (the title
    shortens, `· m:ss left` is its own label).
-5. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
+5. Board: draw agenda entries with a `task_id` (timed scheduled Tasks) in their own color, as the
+   desktop app does; today they show as plain Time blocks.
+6. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
    sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
    Pomodoros on one Task report the first one's start. The desktop app follows the new rule.
 
@@ -202,6 +211,12 @@ Ideas with enough shape to keep, not yet scheduled. Move an item to "Next up" wh
 ready to start, and record any design decision in DESIGN.md.
 
 - Home Assistant page, audio cues and voice control.
+- Tap a scheduled Task on the agenda to start a Pomodoro on it (its slot carries `task_id`).
+- Lay out overlapping agenda entries side by side instead of drawing one over another.
+- Agenda capacity on a full day: the desktop app and the board draw at most five entries (the
+  board's fixed slot count), the first five by start time, on a five-hour timeline that starts at
+  the earliest entry's hour. Timed scheduled Tasks make a sixth entry more likely; consider a
+  window that follows the current time and drops entries that have ended.
 - Split `bridge.py` into smaller modules.
 - Fold the fake Bridge's parallel fields (`_mode`, `_timer`, `_task`, `_meeting`) into one value.
 - Keep `_unsettled` and `_paused_task` across a Bridge restart; today they live in memory only.

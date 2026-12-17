@@ -70,13 +70,13 @@ async def test_http_api_passes_a_failure_envelope_through() -> None:
 async def test_client_reports_a_refusal_with_the_reason(tasknotes: FakeTaskNotes) -> None:
     tasknotes.stub("POST", "/api/tasks/query", {"success": False, "error": "unauthorized"})
     with pytest.raises(TaskNotesError, match="unauthorized"):
-        await TaskNotesClient(tasknotes).today_tasks(TODAY)
+        await TaskNotesClient(tasknotes).today(TODAY, 25)
 
 
 async def test_client_reports_a_refusal_without_a_reason(tasknotes: FakeTaskNotes) -> None:
     tasknotes.stub("POST", "/api/tasks/query", {"success": False})
     with pytest.raises(TaskNotesError, match="no reason given"):
-        await TaskNotesClient(tasknotes).today_tasks(TODAY)
+        await TaskNotesClient(tasknotes).today(TODAY, 25)
 
 
 @pytest.mark.parametrize(
@@ -94,7 +94,7 @@ async def test_client_reports_a_refusal_without_a_reason(tasknotes: FakeTaskNote
 async def test_client_reports_an_unexpected_shape(tasknotes: FakeTaskNotes, data: Any) -> None:
     tasknotes.stub("POST", "/api/tasks/query", {"success": True, "data": data})
     with pytest.raises(TaskNotesError, match="unexpected shape"):
-        await TaskNotesClient(tasknotes).today_tasks(TODAY)
+        await TaskNotesClient(tasknotes).today(TODAY, 25)
 
 
 async def test_client_names_each_task_by_its_path(tasknotes: FakeTaskNotes) -> None:
@@ -104,7 +104,7 @@ async def test_client_names_each_task_by_its_path(tasknotes: FakeTaskNotes) -> N
         {"path": "Tasks/b.md", "title": "B"},
     ]
     tasknotes.stub_ok("POST", "/api/tasks/query", {"tasks": tasks})
-    assert await TaskNotesClient(tasknotes).today_tasks(TODAY) == (
+    assert (await TaskNotesClient(tasknotes).today(TODAY, 25)).tasks == (
         TaskRef("Tasks/a.md", "A"),
         TaskRef("Tasks/b.md", "B"),
     )

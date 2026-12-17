@@ -102,21 +102,35 @@ NOW_LIMIT = 506
 """The now line is drawn only above this line."""
 
 
+class SlotLook(StrEnum):
+    """How an agenda entry is drawn; the value is its CSS class."""
+
+    MEETING = "meeting"
+    BLOCK = "block"
+    TASK = "task"
+    """A Time block that stands for a Task scheduled at that time (it has a `task_id`)."""
+
+
+SPAN_SUFFIX = {SlotLook.MEETING: " · meeting", SlotLook.BLOCK: "", SlotLook.TASK: " · task"}
+"""What follows an entry's times, naming its kind; a plain Time block needs none."""
+
+
 @dataclass(frozen=True, slots=True)
 class Slot:
     """An agenda entry placed on the timeline.
 
     Attributes:
         title: What it is.
-        span: Its start and end, joined by an en dash, then ` · meeting` for a Meeting.
-        meeting: Whether it is a Meeting rather than a Time block.
+        span: Its start and end, joined by an en dash, then ` · meeting` for a Meeting or
+            ` · task` for a Task scheduled at that time.
+        look: Which kind of entry it is drawn as.
         top: Its top edge on the canvas, in pixels.
         height: Its height in pixels, never shorter than one line.
     """
 
     title: str
     span: str
-    meeting: bool
+    look: SlotLook
     top: int
     height: int
 
@@ -229,11 +243,14 @@ def timeline_y(minute: int, base_hour: int) -> int:
 def place(item: AgendaItem, base_hour: int) -> Slot:
     """Place an agenda entry on the timeline that starts at `base_hour`."""
     start, end = minute_of_day(item.start), minute_of_day(item.end)
-    meeting = item.kind is AgendaKind.MEETING
+    if item.kind is AgendaKind.MEETING:
+        look = SlotLook.MEETING
+    else:
+        look = SlotLook.BLOCK if item.task_id is None else SlotLook.TASK
     return Slot(
         title=item.title,
-        span=f"{item.start} \u2013 {item.end}" + (" · meeting" if meeting else ""),
-        meeting=meeting,
+        span=f"{item.start} \u2013 {item.end}{SPAN_SUFFIX[look]}",
+        look=look,
         top=timeline_y(start, base_hour),
         height=max(48, (end - start) * HOUR_PX // 60 - 4),
     )

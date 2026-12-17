@@ -58,6 +58,8 @@ BLOCK_BLUE = "#2F5D8F"
 BLOCK_SOFT = "#8FB8E6"
 BLOCK_TINT = "#15202C"
 VIOLET = "#A78BFA"
+VIOLET_SOFT = "#C9B8FD"
+VIOLET_TINT = "#221C36"
 ART_BG = "#1C2230"
 ART_BORDER = "#2A3240"
 ART_ICON = "#5B6575"
@@ -81,6 +83,7 @@ html, body {{ margin: 0; height: 100%; overflow: hidden; background: {BG}; }}
 }}
 .slot.meeting {{ background: {AMBER_TINT}; border-color: {AMBER}; color: {AMBER_SOFT}; }}
 .slot.block {{ background: {BLOCK_TINT}; border-color: {BLOCK_BLUE}; color: {BLOCK_SOFT}; }}
+.slot.task {{ background: {VIOLET_TINT}; border-color: {VIOLET}; color: {VIOLET_SOFT}; }}
 """
 
 CONTROL_LABELS = {CommandName.PAUSE: "Pause", CommandName.RESUME: "Resume"}
@@ -471,8 +474,7 @@ def _slot_look(slots: tuple[Slot, ...], index: int) -> tuple[str, str]:
     slot = _nth(slots, index)
     if slot is None:
         return HIDDEN
-    kind = "meeting" if slot.meeting else "block"
-    return f"slot {kind}", f"top: {slot.top}px; height: {slot.height}px"
+    return f"slot {slot.look}", f"top: {slot.top}px; height: {slot.height}px"
 
 
 def _now_look(now_y: int | None) -> tuple[str, str]:
@@ -518,8 +520,10 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f"left: 128px; top: {top + 13}px; width: 848px; height: 1px; background: {TRACK}"
             )
         for index in range(MAX_ROWS):
-            with Placed().bind_look_from(
-                shown, "slots", lambda s, index=index: _slot_look(s, index)
+            with (
+                Placed()
+                .mark(f"slot-{index}")
+                .bind_look_from(shown, "slots", lambda s, index=index: _slot_look(s, index))
             ):
                 ui.label().classes("at ellipsis").style(
                     f"left: 18px; top: 8px; width: 560px; font-size: 24px; font-weight: 700;"
@@ -550,12 +554,15 @@ def _agenda(shown: Shown, desk: DeskApp) -> None:
                 f"left: 0; top: 0; width: 13px; height: 13px; border-radius: 50%;"
                 f" background: {FOCUS_RED}"
             )
-        for left, color, text in ((48, AMBER, "Meeting"), (168, BLOCK_BLUE, "Time block")):
+        legend = ((48, AMBER, "Meeting"), (168, BLOCK_BLUE, "Time block"), (328, VIOLET, "Task"))
+        for left, color, text in legend:
             ui.element("div").classes("at").style(
                 f"left: {left}px; top: 553px; width: 14px; height: 14px; border-radius: 3px;"
                 f" background: {color}"
             )
-            ui.label(text).classes("at small").style(f"left: {left + 22}px; top: 546px")
+            ui.label(text).classes("at small").mark(f"legend-{text.lower()}").style(
+                f"left: {left + 22}px; top: 546px"
+            )
         _footer(shown, desk, Page.AGENDA, "Tasks \u203a")
 
 

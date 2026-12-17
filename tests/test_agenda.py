@@ -334,3 +334,24 @@ def test_a_missing_daily_note_is_reported_once_a_day(
         reader.time_blocks(date(2026, 1, 7))
     assert "2026-01-06" not in caplog.text
     assert caplog.text.count("Daily/2026-01-07.md") == 1
+
+
+@pytest.mark.parametrize(
+    ("settings", "minutes"),
+    [
+        ('{"pomodoroWorkDuration": 45}', 45),
+        ('{"pomodoroWorkDuration": 52.5}', 52),
+        ('{"pomodoroWorkDuration": 0}', 25),
+        ('{"pomodoroWorkDuration": true}', 25),
+        ('{"pomodoroWorkDuration": "30"}', 25),
+        ("[25]", 25),
+        ("{not json", 25),
+        (None, 25),
+    ],
+)
+def test_the_pomodoro_length_comes_from_tasknotes_settings_in_the_vault(
+    vault: TempVault, settings: str | None, minutes: int
+) -> None:
+    if settings is not None:
+        vault.write_json(".obsidian/plugins/tasknotes/data.json", settings)
+    assert VaultReader(make_config(vault).vault).pomodoro_minutes() == minutes

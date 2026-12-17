@@ -78,6 +78,8 @@ _Avoid_: Event, appointment, call
 **Time block**:
 A non-meeting entry on the agenda, stored under `timeblocks` in the day's daily-note frontmatter
 with `HH:MM` start and end times. It is shown but never triggers Break-in. Distinct from a Meeting.
+A Task that TaskNotes has scheduled at a time today also appears as a Time block, carrying the
+Task's id; it lasts the Task's time estimate, or one Pomodoro.
 _Avoid_: Slot, focus block
 
 ### Bridge contract
