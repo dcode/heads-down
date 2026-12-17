@@ -20,6 +20,9 @@ From the focus and Break Pages the user can look away: the idle Pages show over 
 countdown, with a chip that returns to it, and Task rows start nothing. From the focus Page the
 user can ask to stop the Pomodoro, which shows a confirmation. Both end by themselves when the
 Mode on screen changes.
+
+An older Bridge sends the agenda and Tasks only when idle, so a focus or Break State that comes
+without them keeps the last ones, as the board does.
 """
 
 import math
@@ -67,6 +70,17 @@ NEEDS_LIVE = frozenset(
     }
 )
 """Commands sent only while the Link is live, so the display and TaskNotes cannot diverge."""
+
+
+class Overlay(StrEnum):
+    """What, if anything, covers the Mode's own Page."""
+
+    NONE = "none"
+    """Nothing: the Mode's own Page is up."""
+    LOOKING_AWAY = "looking-away"
+    """The idle Pages, over the focus or Break countdown."""
+    CONFIRMING_STOP = "confirming-stop"
+    """The confirmation to stop the Pomodoro, over the focus Page."""
 
 
 class Page(StrEnum):
@@ -345,6 +359,22 @@ def _started_at(
     return now - timedelta(seconds=timer.duration_s - (timer.remaining_s or 0))
 
 
+def _keep_lists(before: State | None, after: State) -> State:
+    """Return `after`, keeping `before`'s agenda or Tasks where a focus or Break State has none.
+
+    An older Bridge sends them only when idle; this keeps looking away useful with it.
+    """
+    if before is None or after.mode not in LOOK_AWAY_MODES:
+        return after
+    return replace(after, agenda=after.agenda or before.agenda, tasks=after.tasks or before.tasks)
+
+
+def _chip_text(state: State, screen: Screen) -> str:
+    """Return the countdown chip's text: the time left, then ` paused` for a paused Pomodoro."""
+    paused = state.timer is not None and state.timer.status is TimerStatus.PAUSED
+    return f"{screen.time_left} paused" if paused else screen.time_left
+
+
 class Display:
     """Remembers the last State and the Link's inputs, and derives the Screen from them."""
 
@@ -362,8 +392,7 @@ class Display:
         self._heard_at: datetime | None = None
         self._shown_mode: Mode | None = None
         self._choice = 0
-        self._looking_away = False
-        self._confirming = False
+        self._overlay = Overlay.NONE
         self._started_at: datetime | None = None
         self._finished_for: datetime | None = None
 
@@ -402,7 +431,7 @@ class Display:
         """Take a State from the Bridge, heard as of its `sent_at`."""
         self.heard(state.sent_at, now)
         self._started_at = _started_at(self._state, self._started_at, state, now)
-        self._state = state
+        self._state = _keep_lists(self._state, state)
         self._fresh = self.link(now) is Link.LIVE
 
     @property
@@ -446,7 +475,9 @@ class Display:
 
     def _pages(self) -> tuple[Page, ...]:
         """Return the Pages the user moves through: the idle Pages while looking away."""
-        return IDLE_PAGES if self._looking_away else MODE_PAGES.get(self._shown_mode, ())
+        if self._overlay is Overlay.LOOKING_AWAY:
+            return IDLE_PAGES
+        return MODE_PAGES.get(self._shown_mode, ())
 
     def turn(self, step: int) -> None:
         """Move `step` Pages forward (or back, when negative) within the Mode on screen.
@@ -462,14 +493,14 @@ class Display:
 
         It starts on the agenda and lasts until `look_back` or until the Mode on screen changes.
         """
-        if self._shown_mode in LOOK_AWAY_MODES and not self._looking_away and not self._confirming:
-            self._looking_away = True
+        if self._shown_mode in LOOK_AWAY_MODES and self._overlay is Overlay.NONE:
+            self._overlay = Overlay.LOOKING_AWAY
             self._choice = 0
 
     def look_back(self) -> None:
         """Return from looking away to the countdown's own Page."""
-        if self._looking_away:
-            self._looking_away = False
+        if self._overlay is Overlay.LOOKING_AWAY:
+            self._overlay = Overlay.NONE
             self._choice = 0
 
     def ask_stop(self, now: datetime) -> None:
@@ -479,21 +510,20 @@ class Display:
         """
         if (
             self._shown_mode is Mode.FOCUS
-            and not self._looking_away
+            and self._overlay is Overlay.NONE
             and self.link(now) is Link.LIVE
         ):
-            self._confirming = True
+            self._overlay = Overlay.CONFIRMING_STOP
 
     def keep_going(self) -> None:
         """Close the confirmation to stop the Pomodoro."""
-        self._confirming = False
+        if self._overlay is Overlay.CONFIRMING_STOP:
+            self._overlay = Overlay.NONE
 
-    def escape(self) -> None:
-        """Close the confirmation to stop if it is up, else return from looking away."""
-        if self._confirming:
-            self._confirming = False
-        else:
-            self.look_back()
+    def close_overlay(self) -> None:
+        """Close whatever covers the Mode's own Page: the confirmation to stop, or looking away."""
+        self.keep_going()
+        self.look_back()
 
     def screen(self, now: datetime) -> Screen:
         """Return what to show at `now`."""
@@ -508,7 +538,7 @@ class Display:
             back_to=pages[self._choice - 1] if self._choice > 0 else None,
             start_allowed=live and page.chip is None,
             stop_allowed=live and page.page is Page.FOCUS,
-            confirm_stop=self._confirming,
+            confirm_stop=self._overlay is Overlay.CONFIRMING_STOP,
         )
 
     def _shows_state(self, state: State, now: datetime, link: Link) -> bool:
@@ -526,17 +556,16 @@ class Display:
         if mode is not self._shown_mode:
             self._shown_mode = mode
             self._choice = 0  # a Mode starts on its first Page each time it comes on screen
-            self._looking_away = False  # a Mode change returns to its own Page
-            self._confirming = False
+            self._overlay = Overlay.NONE  # a Mode change returns to its own Page
         if state is None or mode is Mode.DISCONNECTED:
             if OFFLINE_PAGES[self._choice] is Page.NOW_PLAYING:
                 return Screen(Page.NOW_PLAYING)
             date, time = local_date_time(now)
             return Screen(Page.DISCONNECTED, date=date, time=time)
         screen = self._mode_screen(state, now, link)
-        if self._looking_away:
+        if self._overlay is Overlay.LOOKING_AWAY:
             idle = agenda_screen(state, IDLE_PAGES[self._choice], now)
-            return replace(idle, time_left=screen.time_left, chip=screen.page)
+            return replace(idle, time_left=_chip_text(state, screen), chip=screen.page)
         return screen
 
     def _mode_screen(self, state: State, now: datetime, link: Link) -> Screen:

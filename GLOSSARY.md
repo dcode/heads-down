@@ -15,8 +15,22 @@ _Avoid_: State (that means the snapshot, see below), screen, view
 **Page**:
 One LVGL screen on the display. A Mode owns one or more Pages. `idle` has three swipeable Pages
 (agenda, tasks, now-playing) and `disconnected` has two (clock, now-playing); every other Mode has
-one.
+one of its own. While the user looks away, the `focus` and `break` Modes show the idle Pages over
+their own.
 _Avoid_: Screen, view
+
+**Look away**:
+Showing the idle Pages over a running `focus` or `break` countdown, without changing the Mode: a
+swipe up from the bottom edge on the board, the handle or the Down arrow in the desktop app. The
+countdown keeps running, nothing is sent to the Bridge and Task rows start nothing. The countdown
+chip, or any Mode change, returns to the Mode's own Page.
+_Avoid_: Minimize, background, peek
+
+**Countdown chip**:
+The small button over the idle Pages while the user looks away. It shows the countdown's time
+left, followed by "paused" for a paused Pomodoro, with a dot or icon in the Mode's color, and
+returns to the countdown's Page when tapped.
+_Avoid_: Badge, pill
 
 **Link**:
 The display's view of the Bridge: `live`, `stale` or `offline`. It is `offline` when the retained

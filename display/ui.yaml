@@ -323,8 +323,6 @@ script:
             bool timer_mode = id(st_mode) == "focus" || id(st_mode) == "break";
             JsonArray tasks = root["tasks"].as<JsonArray>();
             JsonArray agenda = root["agenda"].as<JsonArray>();
-            id(next_min) = -1;
-            id(next_title) = "";
             if (!(timer_mode && tasks.size() == 0)) {
               id(st_task_ids).clear();
               id(st_task_titles).clear();
@@ -334,27 +332,34 @@ script:
                 id(st_task_titles).push_back(std::string(task["title"] | ""));
               }
             }
-            if (timer_mode && agenda.size() == 0) return true;
-            id(ag_title).clear();
-            id(ag_start).clear();
-            id(ag_end).clear();
-            id(ag_meeting).clear();
             int now = heads_down::now_minutes_of_day();
-            for (JsonObject item : agenda) {
-              if (id(ag_title).size() >= 5) break;
-              int s = heads_down::minutes_of_day(std::string(item["start"] | ""));
-              int e = heads_down::minutes_of_day(std::string(item["end"] | ""));
-              if (s < 0 || e < s) continue;
-              id(ag_title).push_back(std::string(item["title"] | ""));
-              id(ag_start).push_back(s);
-              id(ag_end).push_back(e);
-              id(ag_meeting).push_back(std::string(item["kind"] | "") == "meeting");
+            if (!(timer_mode && agenda.size() == 0)) {
+              id(ag_title).clear();
+              id(ag_start).clear();
+              id(ag_end).clear();
+              id(ag_meeting).clear();
+              for (JsonObject item : agenda) {
+                if (id(ag_title).size() >= 5) break;
+                int s = heads_down::minutes_of_day(std::string(item["start"] | ""));
+                int e = heads_down::minutes_of_day(std::string(item["end"] | ""));
+                if (s < 0 || e < s) continue;
+                id(ag_title).push_back(std::string(item["title"] | ""));
+                id(ag_start).push_back(s);
+                id(ag_end).push_back(e);
+                id(ag_meeting).push_back(std::string(item["kind"] | "") == "meeting");
+              }
+              id(ag_base) = id(ag_start).empty() ? now / 60 : *std::min_element(id(ag_start).begin(), id(ag_start).end()) / 60;
+            }
+            // UP NEXT on the Break Page: the agenda's next entry, kept or new.
+            id(next_min) = -1;
+            id(next_title) = "";
+            for (size_t i = 0; i < id(ag_start).size(); i++) {
+              int s = id(ag_start)[i];
               if (s > now && (id(next_min) < 0 || s < id(next_min))) {
                 id(next_min) = s;
-                id(next_title) = std::string(item["title"] | "");
+                id(next_title) = id(ag_title)[i];
               }
             }
-            id(ag_base) = id(ag_start).empty() ? now / 60 : *std::min_element(id(ag_start).begin(), id(ag_start).end()) / 60;
             return true;
           });
       - script.execute: render_state
@@ -852,6 +857,13 @@ script:
   # The chip, and Task rows that can't start a Pomodoro while looking away.
   - id: render_look_away
     then:
+      - lvgl.label.update:
+          id: lbl_tasks_hint
+          text: !lambda |-
+            return std::string(id(looking_away) ? "Can't start one while the timer runs" : "Tap one to start a Pomodoro");
+      - lvgl.widget.update:
+          id: [task_row1, task_row2, task_row3, task_row4, task_row5]
+          clickable: !lambda 'return !id(looking_away);'
       - if:
           condition:
             lambda: 'return id(looking_away);'
@@ -859,17 +871,9 @@ script:
             - lvgl.widget.update:
                 id: look_dot
                 bg_color: !lambda 'return id(eff_mode) == "break" ? lv_color_hex(${break_green}) : lv_color_hex(${focus_red});'
-            - lvgl.label.update:
-                id: lbl_tasks_hint
-                text: "Can't start one while the timer runs"
-            - lvgl.widget.update: { id: [task_row1, task_row2, task_row3, task_row4, task_row5], clickable: false }
             - lvgl.widget.show: look_chip
           else:
             - lvgl.widget.hide: look_chip
-            - lvgl.label.update:
-                id: lbl_tasks_hint
-                text: "Tap one to start a Pomodoro"
-            - lvgl.widget.update: { id: [task_row1, task_row2, task_row3, task_row4, task_row5], clickable: true }
 
 interval:
   - interval: 1s

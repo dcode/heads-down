@@ -115,6 +115,11 @@ Last updated: 2026-12-16
       send `agenda` and `tasks` in every Mode, not only `idle`, so looking away from a timer
       shows them in the desktop app too (additive to contract v1). The board's Break "Up next"
       card now shows the next agenda entry with the real Bridge
+- [x] Review fixes for #29: the desktop app also keeps the last agenda and Tasks when a focus or
+      Break State has none (an older Bridge), and its countdown chip says "paused" as the board's
+      does; the board's Break "Up next" comes from the kept agenda too. Glossary entries for Look
+      away and the countdown chip. `Display` holds one `Overlay` instead of two flags, the keys are
+      one `KEYS` table, and the Mode engine takes today's lists as one `Today` value
 - [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
       for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
       `.local` name, in a server certificate reissued from the same CA; prints the board's

@@ -801,28 +801,28 @@ def _now_playing(shown: Shown, desk: DeskApp) -> None:
         _footer(shown, desk, Page.NOW_PLAYING, "")
 
 
-KEY_STEPS = {"ArrowLeft": -1, "ArrowRight": 1}
-"""Keys that move between the idle Pages, and which way."""
+KEYS: dict[str, Callable[[DeskApp], None]] = {
+    "ArrowLeft": lambda desk: desk.turn(-1),
+    "ArrowRight": lambda desk: desk.turn(1),
+    "ArrowDown": lambda desk: desk.look_away(),
+    "ArrowUp": lambda desk: desk.look_back(),
+    "Escape": lambda desk: desk.close_overlay(),
+    # The keyboard's long press on Pause: a letter with a modifier, since macOS's press-and-hold
+    # accent menu turns off key repeat for letters.
+    "Shift+s": lambda desk: desk.ask_stop(),
+}
+"""What each key does. A letter held with Shift is named `Shift+` and the lowercase letter."""
 
-STOP_KEY = "s"
-"""With Shift held, the key that asks to stop the Pomodoro: the keyboard's long press on Pause."""
+
+def _key_name(event: KeyEventArguments) -> str:
+    name = event.key.name
+    return f"Shift+{name.lower()}" if len(name) == 1 and event.modifiers.shift else name
 
 
 def _on_key(desk: DeskApp, event: KeyEventArguments) -> None:
-    if not event.action.keydown:
-        return
-    name = event.key.name
-    actions: dict[str, Callable[[], None]] = {
-        "ArrowDown": desk.look_away,
-        "ArrowUp": desk.look_back,
-        "Escape": desk.escape,
-    }
-    if name in KEY_STEPS:
-        desk.turn(KEY_STEPS[name])
-    elif name in actions:
-        actions[name]()
-    elif name.lower() == STOP_KEY and event.modifiers.shift:
-        desk.ask_stop()
+    action = KEYS.get(_key_name(event))
+    if event.action.keydown and action is not None:
+        action(desk)
 
 
 PAGES: tuple[Callable[[Shown, DeskApp], None], ...] = (

@@ -36,7 +36,7 @@ from heads_down.contract import (
     parse_command,
     parse_finished,
 )
-from heads_down.modes import ModeEngine
+from heads_down.modes import ModeEngine, Today
 from heads_down.pomodoro import COMPLETED_EVENT, WEBHOOK_EVENTS, PomodoroApi
 from heads_down.reconcile import Reconciler
 from heads_down.tasknotes import TaskNotesClient, TaskNotesError
@@ -375,16 +375,16 @@ class Bridge[C: MqttClient]:
         await self._advance_meetings()
         self._breakin = meeting = self._upcoming(now)
         await self._refresh_tasks()
-        agenda, tasks = self._vault.agenda(now.astimezone().date()), self._tasks
+        today = Today(self._vault.agenda(now.astimezone().date()), self._tasks)
         if meeting is not None:
             ref = MeetingRef(
                 meeting.title,
                 meeting.start.strftime(LOCAL_DATETIME),
                 meeting.end.strftime(LOCAL_DATETIME),
             )
-            state = self._engine.state(now, meeting=ref, agenda=agenda, tasks=tasks)
+            state = self._engine.state(now, today, meeting=ref)
         elif self._engine.focusing:
-            state = self._engine.state(now, agenda=agenda, tasks=tasks)
+            state = self._engine.state(now, today)
         elif self._after is not None and not self._engine.resting:
             meeting, offer = self._after
             ref = MeetingRef(
@@ -392,11 +392,9 @@ class Bridge[C: MqttClient]:
                 meeting.start.strftime(LOCAL_DATETIME),
                 meeting.end.strftime(LOCAL_DATETIME),
             )
-            state = self._engine.state(
-                now, after_meeting=ref, offer=offer, agenda=agenda, tasks=tasks
-            )
+            state = self._engine.state(now, today, after_meeting=ref, offer=offer)
         else:
-            state = self._engine.state(now, agenda=agenda, tasks=tasks)
+            state = self._engine.state(now, today)
         await self.client.publish(
             STATE_TOPIC.name, state.to_json(), STATE_TOPIC.qos, retain=STATE_TOPIC.retain
         )

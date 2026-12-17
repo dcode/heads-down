@@ -167,3 +167,29 @@ async def test_there_is_nothing_to_look_away_from_elsewhere(
 
     await user.should_see("Click one to start a Pomodoro")
     await user.should_not_see(marker="chip")
+
+
+async def test_the_chip_says_when_the_pomodoro_is_paused(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    await publish_state(bridge, with_day(focus(clock, left_s=600, paused=True)))
+
+    press(user, "ArrowDown")
+
+    await user.should_see("10:00 paused")
+
+
+async def test_an_older_bridge_still_shows_the_last_lists_while_looking_away(
+    user: User, bridge: FakeMqttClient, clock: FakeClock
+):
+    await publish_state(bridge, State(Mode.IDLE, clock.now(), agenda=AGENDA, tasks=TASKS))
+    await publish_state(bridge, focus(clock))  # an older Bridge sends no lists outside idle
+
+    press(user, "ArrowDown")
+    await user.should_see("Sprint planning")
+    press(user, "ArrowRight")
+    await user.should_see("Clear inbox")
+
+    await publish_state(bridge, rest(clock))
+    press(user, "ArrowDown")
+    await user.should_see("Sprint planning")
