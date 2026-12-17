@@ -155,8 +155,8 @@ class FakeBridge:
             timer=self._timer,
             task=self._task,
             meeting=self._meeting,
-            agenda=SAMPLE_AGENDA if self._mode is Mode.IDLE else (),
-            tasks=SAMPLE_TASKS if self._mode is Mode.IDLE else (),
+            agenda=SAMPLE_AGENDA,
+            tasks=SAMPLE_TASKS,
             skip_break_allowed=self._mode is Mode.BREAK,
         )
 

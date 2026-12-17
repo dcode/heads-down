@@ -38,6 +38,17 @@ def test_starts_idle_with_tasks_and_agenda(bridge: FakeBridge) -> None:
     assert state.agenda == sim_bridge.SAMPLE_AGENDA
 
 
+@pytest.mark.parametrize(
+    "mode", [Mode.FOCUS, Mode.BREAK, Mode.MEETING_SOON, Mode.AFTER_MEETING, Mode.IDLE]
+)
+def test_every_mode_carries_the_agenda_and_tasks(bridge: FakeBridge, mode: Mode) -> None:
+    bridge.set_mode(mode, T0)
+    state = bridge.state(T0)
+    assert state.mode is mode
+    assert state.tasks == sim_bridge.SAMPLE_TASKS
+    assert state.agenda == sim_bridge.SAMPLE_AGENDA
+
+
 def test_sent_at_only_moves_when_the_state_changes(bridge: FakeBridge) -> None:
     first = bridge.state(T0)
     assert bridge.state(T0 + timedelta(seconds=7)).sent_at == first.sent_at

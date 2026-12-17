@@ -108,9 +108,13 @@ Last updated: 2026-12-16
       from the bottom edge shows the idle Pages with a countdown chip (tap it to go back; a Mode
       change returns by itself; Task rows can't start a Pomodoro meanwhile). Holding Pause for
       about a second ("Hold to stop" under it) opens Keep going / Stop and log, which sends
-      `stop_pomodoro`, only while the Link is live. A focus or Break State keeps the last idle
-      agenda and Tasks, since the Bridge sends them only in `idle`. Driven in the simulator
+      `stop_pomodoro`, only while the Link is live. A focus or Break State with empty lists (an
+      older Bridge) keeps the last idle agenda and Tasks. Driven in the simulator
       against the fake Bridge; the board is still to check by hand
+- [x] Today's agenda and Tasks in every State (follow-up to #29): the Bridge and the fake Bridge
+      send `agenda` and `tasks` in every Mode, not only `idle`, so looking away from a timer
+      shows them in the desktop app too (additive to contract v1). The board's Break "Up next"
+      card now shows the next agenda entry with the real Bridge
 - [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
       for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
       `.local` name, in a server certificate reissued from the same CA; prints the board's

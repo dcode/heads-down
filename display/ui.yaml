@@ -317,8 +317,9 @@ script:
                                       ? start.substr(11, 5) + " – " + end.substr(11, 5)
                                       : std::string();
             id(st_skip_break) = root["skip_break_allowed"] | false;
-            // The Bridge sends the agenda and Tasks only when idle. A focus or Break State keeps
-            // the last ones, so looking away from the timer still shows them.
+            // The Bridge sends the agenda and Tasks in every State; an older one sent them only
+            // when idle. A focus or Break State with none keeps the last ones, so looking away
+            // from the timer still shows them.
             bool timer_mode = id(st_mode) == "focus" || id(st_mode) == "break";
             JsonArray tasks = root["tasks"].as<JsonArray>();
             JsonArray agenda = root["agenda"].as<JsonArray>();

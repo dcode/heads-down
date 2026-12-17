@@ -182,6 +182,25 @@ async def test_the_paused_session_is_stopped_when_the_meeting_ends_and_a_pomodor
     desk.task.cancel()
 
 
+async def test_meeting_soon_and_after_meeting_carry_todays_agenda_and_tasks(
+    launch: Launch, clock: FakeClock, tasknotes: FakeTaskNotes, vault: TempVault
+) -> None:
+    desk = await paused_for_meeting(launch, clock, tasknotes, vault)
+    listed = {"success": True, "data": {"tasks": [{"id": TASK, "title": "Write report"}]}}
+    tasknotes.stub("POST", "/api/tasks/query", listed)
+
+    await desk.advance(10)
+    soon = desk.state()
+    await end_meeting(desk, tasknotes)
+    after = desk.state()
+
+    for state, mode in ((soon, Mode.MEETING_SOON), (after, Mode.AFTER_MEETING)):
+        assert state.mode is mode
+        assert [item.title for item in state.agenda] == ["Team sync"]
+        assert [t.id for t in state.tasks] == [TASK]
+    desk.task.cancel()
+
+
 async def test_accepting_the_offer_starts_a_pomodoro_on_the_same_task(
     launch: Launch, clock: FakeClock, tasknotes: FakeTaskNotes, vault: TempVault
 ) -> None:
