@@ -1,6 +1,7 @@
 """The idle State's agenda, read from a temporary vault through the Bridge boundary."""
 
 import asyncio
+import logging
 from datetime import UTC, date, datetime
 
 import pytest
@@ -132,7 +133,7 @@ async def test_time_blocks_join_the_agenda_in_time_order_and_are_not_meetings(
     vault.write_daily(TODAY, BLOCKS)
     vault.write_meeting("standup", "Standup", f"{TODAY}T10:00", f"{TODAY}T10:15")
 
-    agenda = await agenda_of(vault, broker, daily_note_path="Daily/YYYY-MM-DD.md")
+    agenda = await agenda_of(vault, broker, daily_note_folder="Daily")
 
     assert agenda == [
         AgendaItem(AgendaKind.TIME_BLOCK, "Admin", "08:00", "08:30"),
@@ -226,7 +227,7 @@ async def test_unusual_notes_are_tolerated(vault: TempVault, broker: InMemoryBro
     )
     vault.write_daily(TODAY, [*BLOCKS, "not a block"])  # ty: ignore[invalid-argument-type]
 
-    agenda = await agenda_of(vault, broker, daily_note_path="Daily/YYYY-MM-DD.md")
+    agenda = await agenda_of(vault, broker, daily_note_folder="Daily")
 
     assert [(item.title, item.start, item.end) for item in agenda] == [
         ("Admin", "08:00", "08:30"),
@@ -250,4 +251,86 @@ async def test_a_daily_note_without_time_blocks_has_none(
 ) -> None:
     vault.write_daily(TODAY)
 
-    assert await agenda_of(vault, broker, daily_note_path="Daily/YYYY-MM-DD.md") == []
+    assert await agenda_of(vault, broker, daily_note_folder="Daily") == []
+
+
+PERIODIC_DAILY = (
+    '{"daily": {"enabled": true, "folder": "Journal/", "format": "YYYY/MMM/YYYY-MM-DD"}}'
+)
+
+
+async def test_the_daily_note_follows_periodic_notes_when_it_handles_daily_notes(
+    vault: TempVault, broker: InMemoryBroker
+) -> None:
+    vault.write_daily(TODAY, BLOCKS, relative="Journal/2026/Jan/2026-01-05.md")
+    vault.write_json(".obsidian/daily-notes.json", '{"folder": "Elsewhere"}')
+    vault.write_json(".obsidian/community-plugins.json", '["calendar", "periodic-notes"]')
+    vault.write_json(".obsidian/plugins/periodic-notes/data.json", PERIODIC_DAILY)
+
+    assert [item.title for item in await agenda_of(vault, broker)] == ["Admin", "Deep work"]
+
+
+@pytest.mark.parametrize(
+    ("plugins", "data"),
+    [
+        ('["calendar"]', PERIODIC_DAILY),  # installed but not enabled
+        ("{}", PERIODIC_DAILY),  # an unexpected plugin list
+        ('["periodic-notes"]', '{"daily": {"enabled": false, "folder": "Journal"}}'),
+        ('["periodic-notes"]', '{"daily": "on"}'),
+        ('["periodic-notes"]', "[1]"),
+        ('["periodic-notes"]', None),  # no settings saved yet
+    ],
+)
+async def test_otherwise_the_daily_note_follows_obsidians_daily_notes_setting(
+    vault: TempVault, broker: InMemoryBroker, plugins: str, data: str | None
+) -> None:
+    vault.write_daily(TODAY, BLOCKS)
+    vault.write_json(".obsidian/daily-notes.json", '{"folder": "Daily", "format": "YYYY-MM-DD"}')
+    vault.write_json(".obsidian/community-plugins.json", plugins)
+    if data is not None:
+        vault.write_json(".obsidian/plugins/periodic-notes/data.json", data)
+
+    assert [item.title for item in await agenda_of(vault, broker)] == ["Admin", "Deep work"]
+
+
+async def test_the_configured_folder_and_format_override_obsidians_settings(
+    vault: TempVault, broker: InMemoryBroker
+) -> None:
+    vault.write_daily(TODAY, BLOCKS, relative="Notes/2026/January/05.md")
+    vault.write_json(".obsidian/community-plugins.json", '["periodic-notes"]')
+    vault.write_json(".obsidian/plugins/periodic-notes/data.json", PERIODIC_DAILY)
+
+    agenda = await agenda_of(
+        vault, broker, daily_note_folder="Notes", daily_note_format="YYYY/MMMM/DD"
+    )
+
+    assert [item.title for item in agenda] == ["Admin", "Deep work"]
+
+
+async def test_a_configured_format_alone_looks_in_the_vault_root(
+    vault: TempVault, broker: InMemoryBroker
+) -> None:
+    vault.write_daily(TODAY, BLOCKS, relative="05 Jan 2026.md")
+
+    agenda = await agenda_of(vault, broker, daily_note_format="DD MMM YYYY")
+
+    assert [item.title for item in agenda] == ["Admin", "Deep work"]
+
+
+def test_a_missing_daily_note_is_reported_once_a_day(
+    vault: TempVault, caplog: pytest.LogCaptureFixture
+) -> None:
+    reader = VaultReader(make_config(vault, daily_note_folder="Daily").vault)
+    with caplog.at_level(logging.WARNING):
+        assert reader.time_blocks(date(2026, 1, 5)) == []
+        assert reader.time_blocks(date(2026, 1, 5)) == []
+    assert caplog.text.count("Daily/2026-01-05.md") == 1
+    assert "no Time blocks" in caplog.text
+
+    caplog.clear()
+    vault.write_daily("2026-01-06")
+    with caplog.at_level(logging.WARNING):
+        reader.time_blocks(date(2026, 1, 6))
+        reader.time_blocks(date(2026, 1, 7))
+    assert "2026-01-06" not in caplog.text
+    assert caplog.text.count("Daily/2026-01-07.md") == 1

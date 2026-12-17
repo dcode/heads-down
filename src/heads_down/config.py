@@ -79,14 +79,19 @@ class VaultConfig:
         path: The vault's root directory.
         meeting_tag: The tag that marks a note as a Meeting.
         default_meeting_minutes: How long a Meeting with no `end` lasts.
-        daily_note_path: Where the daily note is, relative to the vault, with `YYYY`, `MM` and `DD`
-            standing for the date's parts. None means use Obsidian's Daily notes setting.
+        daily_note_folder: The daily notes' folder, relative to the vault, as in Obsidian's
+            settings. With `daily_note_format`, it overrides what Obsidian's settings say; when
+            only the format is set, the folder is the vault's root.
+        daily_note_format: The daily note's name as a Moment.js format, such as
+            `YYYY/MMM/YYYY-MM-DD`. When neither is set, the Bridge follows Periodic Notes (if it
+            handles daily notes) or Obsidian's Daily notes setting.
     """
 
     path: Path
     meeting_tag: str = DEFAULT_MEETING_TAG
     default_meeting_minutes: int = DEFAULT_MEETING_MINUTES
-    daily_note_path: str | None = None
+    daily_note_folder: str | None = None
+    daily_note_format: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +253,13 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
     mqtt = load_mqtt(data, secrets, default_client_id=DEFAULT_CLIENT_ID)
     tasknotes = _table(data, "tasknotes")
     vault = _table(data, "vault")
+    if "daily_note_path" in vault:
+        msg = (
+            "vault.daily_note_path is no longer read: use vault.daily_note_folder and "
+            "vault.daily_note_format (a Moment.js format, as in Obsidian), or neither to follow "
+            "Obsidian's settings"
+        )
+        raise ConfigError(msg)
     bridge = data.get("bridge", {})
     if not isinstance(bridge, dict):
         msg = "[bridge] must be a table"
@@ -265,7 +277,8 @@ def load_config(path: Path, secrets: SecretsProvider) -> Config:
             default_meeting_minutes=_positive(
                 vault, "vault", "default_meeting_minutes", DEFAULT_MEETING_MINUTES
             ),
-            daily_note_path=_optional_str(vault, "vault", "daily_note_path", None),
+            daily_note_folder=_optional_str(vault, "vault", "daily_note_folder", None),
+            daily_note_format=_optional_str(vault, "vault", "daily_note_format", None),
         ),
         heartbeat_s=_positive(bridge, "bridge", "heartbeat_s", HEARTBEAT_S),
         poll_s=_positive(bridge, "bridge", "poll_s", DEFAULT_POLL_S),

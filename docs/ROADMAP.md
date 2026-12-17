@@ -21,8 +21,8 @@ Last updated: 2026-12-17
   [issue #1](https://github.com/dcode/heads-down/issues/1), [DESIGN.md](DESIGN.md), the glossary
   and the ADRs.
 - **Tests:** passing, 100% branch coverage. All hooks clean.
-- **Next action:** find why the real vault's Time blocks are missing from the agenda (the daily
-  note path), decide whether timed scheduled Tasks belong on the agenda, then #15 (board config).
+- **Next action:** confirm Time blocks on the real vault, decide whether timed scheduled Tasks
+  belong on the agenda, then #15 (board config).
 
 ## Done
 
@@ -163,12 +163,11 @@ environment. Give the exact command to run, and tick each one when it is checked
 - [ ] Break: a Pomodoro that runs out starts the Break on the display (checked 2026-12-17). Still
       to check: `POST /api/pomodoro/stop` ends a Break (`skip_break`, with
       `allow_skip_break = true`), and the display returns to idle when the Break ends.
-- [ ] Time blocks from the real vault appear on the agenda. On 2026-12-17 none did. TaskNotes
-      writes them as the Bridge reads them (`timeblocks` with `title` and `HH:MM` times in the
-      daily note's frontmatter), so the suspect is the daily note's path: TaskNotes finds it
-      through the Daily notes or Periodic Notes settings with any Moment.js format, while the
-      Bridge reads only `.obsidian/daily-notes.json` and replaces `YYYY`, `MM` and `DD`, and says
-      nothing when the note is missing. Compare the setting with today's daily note's path.
+- [ ] Time blocks from the real vault appear on the agenda. On 2026-12-17 none did: the vault uses
+      Periodic Notes with `Journal` and `YYYY/MMM/YYYY-MM-DD`, while the Bridge read only the core
+      Daily notes setting and replaced only `YYYY`, `MM` and `DD`. It now follows Periodic Notes
+      and full Moment.js formats, and logs a missing daily note. Restart the Bridge and check that
+      today's Time blocks appear and no "no daily note" warning is logged.
 - [ ] Reconciliation: `GET /api/pomodoro/sessions?date=YYYY-MM-DD` answers `{sessions: [...]}` (or a
       list) with `taskPath`, `startTime`, `endTime`; TaskNotes shows a `timeEntries` item written
       by the Bridge (ISO `Z` times, `heads-down:` description) in the Task's time totals.

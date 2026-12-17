@@ -28,12 +28,26 @@ class TempVault:
         fields["tags"] = ["meeting"]
         return self._write(f"Meetings/{name}.md", fields)
 
-    def write_daily(self, date: str, timeblocks: list[dict[str, str]] | None = None) -> Path:
-        """Write a daily note for `date` (`YYYY-MM-DD`) with optional Time blocks."""
+    def write_daily(
+        self,
+        date: str,
+        timeblocks: list[dict[str, str]] | None = None,
+        relative: str | None = None,
+    ) -> Path:
+        """Write a daily note for `date` (`YYYY-MM-DD`) with optional Time blocks.
+
+        It goes to `Daily/<date>.md` unless `relative` names another path in the vault.
+        """
         fields: dict[str, Any] = {"date": date, "tags": ["daily"]}
         if timeblocks is not None:
             fields["timeblocks"] = timeblocks
-        return self._write(f"Daily/{date}.md", fields)
+        return self._write(relative or f"Daily/{date}.md", fields)
+
+    def write_json(self, relative: str, text: str) -> None:
+        """Write an Obsidian settings file such as `.obsidian/daily-notes.json`, verbatim."""
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
     def write_task(self, relative: str, text: str) -> Path:
         """Write a Task note verbatim, so a test controls its formatting, comments and body."""

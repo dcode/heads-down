@@ -379,7 +379,16 @@ Findings, probe results and context that explain the decisions above.
 - TaskNotes' HTTP API is desktop-only, disabled by default and needs a bearer token. Its docs
   disagree about binding to loopback only, so the design assumes the Bridge and TaskNotes share a
   host.
-- Time blocks live under `timeblocks` in the daily note's frontmatter, with `HH:MM` times. Meeting
+- Time blocks live under `timeblocks` in the daily note's frontmatter, with `HH:MM` times
+  (TaskNotes' `TimeBlock`: `id`, `title`, `startTime`, `endTime`). TaskNotes finds the daily note
+  through `obsidian-daily-notes-interface`: the Periodic Notes plugin's `daily` settings when that
+  plugin is enabled and `daily.enabled` is true, otherwise the core Daily notes setting, each a
+  folder plus a Moment.js format. The Bridge follows the same order (`vault.py`, with
+  `moment.py` for the format; English names only) and logs once a day when the note is missing.
+  `daily_note_folder` and `daily_note_format` in `[vault]` override both. They replaced
+  `daily_note_path`, which substituted only `YYYY`, `MM` and `DD`, so a real vault using Periodic
+  Notes and `YYYY/MMM/YYYY-MM-DD` showed no Time blocks; a single path can't mix literal folder
+  names with Moment tokens, since letters such as `D` and `a` are tokens. Meeting
   notes carry `title`, `date` and local `start`/`end` (`YYYY-MM-DDTHH:MM`).
 - The earlier openHASP plan and its page definitions are obsolete.
 
