@@ -51,6 +51,19 @@ showing, so that pill exists only in `sim.yaml`.
 | `page_after` | "Start a new Pomodoro on …?" | A meeting's end time passes |
 | `page_disconnected` | Bridge offline | The `disconnected` Mode |
 
+### Gestures
+
+- **Swipe sideways** between the idle Pages (and from the disconnected clock to Now playing).
+- **Look away from the timer:** on the focus or Break Page, swipe up starting on the bottom edge
+  (the 40 px strip with the handle; at least 60 px up, more up than sideways). The idle Pages show
+  while the countdown keeps running, with a countdown chip at the bottom; tap the chip to go back.
+  Nothing is sent to the Bridge. Any Mode change returns to that Mode's Page by itself, and Task
+  rows don't start a Pomodoro while looking away. In the simulator, drag up from the bottom edge.
+- **Hold Pause to stop:** holding Pause (or Resume) for about a second opens "Stop this
+  Pomodoro?" with Keep going and Stop and log; Stop and log sends `stop_pomodoro`. Like Pause, it
+  works only while the Link is live, and the pop-up closes if the Mode changes. A quick tap still
+  pauses or resumes.
+
 ## Drive it with the fake Bridge
 
 ESPHome's `host` platform has no `mqtt` component, so the simulator talks to a fake Bridge over
@@ -68,9 +81,10 @@ like the real one: tap a task to start a Pomodoro, then Pause, Resume; a Pomodor
 and then idle. Each Command it receives is printed.
 
 The UI follows the State's Mode, counts down locally from `ends_at`, and sends `start_pomodoro`,
-`pause`, `resume`, `dismiss` (from the after-meeting "No, show agenda"), `not_now` (from the
-meeting-soon "Not now") and `skip_break` (the "Skip break" button, shown only while the State has
-`skip_break_allowed`). Every button sends a Command.
+`pause`, `resume`, `stop_pomodoro` (holding Pause, then "Stop and log"), `dismiss` (from the
+after-meeting "No, show agenda"), `not_now` (from the meeting-soon "Not now") and `skip_break` (the
+"Skip break" button, shown only while the State has `skip_break_allowed`). Every button sends a
+Command, except the look-away chip.
 
 Simulate a Link loss by typing `link offline` (the retained status says offline), `link silent` (no
 State or heartbeat; the display goes `stale` after 30 s) or `link live`. Stopping the bridge

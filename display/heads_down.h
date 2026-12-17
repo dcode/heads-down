@@ -83,6 +83,14 @@ inline std::string clock_text(int seconds) {
   return buf;
 }
 
+// Whether a press that began at (x0, y0) and let go at (x1, y1) was a swipe up: at least 60 px up,
+// and more up than sideways.
+inline bool is_swipe_up(int x0, int y0, int x1, int y1) {
+  int up = y0 - y1;
+  int side = x1 > x0 ? x1 - x0 : x0 - x1;
+  return up >= 60 && up > side;
+}
+
 inline std::string json_escape(const std::string &text) {
   std::string out;
   for (char c : text) {

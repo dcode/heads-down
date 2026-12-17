@@ -244,6 +244,25 @@ for a missing or wrong signature.
   its amplifier, and the simulator only logs it. A countdown that began or ended more than a few
   seconds ago (after a reboot or reconnect) plays nothing, and one stopped early plays nothing
   because its timer just disappears. The desktop app has no sounds yet.
+- **Looking away (#31).** A swipe up that starts on a 40 px strip along the bottom edge of the
+  focus or Break Page (a handle marks it) shows the idle agenda Page; the countdown keeps running
+  and nothing is sent. LVGL's own gestures have no start zone, so the strip records where the
+  press began and judges the release itself (at least 60 px up, more up than sideways), which
+  also works for a slow drag; starting on the strip keeps it apart from the idle Pages' sideways
+  swipes. A chip on the top layer shows the countdown, updated every second, and returns to the
+  timer when tapped. Any Mode change returns to its Page by itself, since the Page is chosen only
+  on a Mode change. Task rows are made unclickable while looking away.
+- **A focus or Break State keeps the last agenda and Tasks.** The Bridge sends `agenda` and
+  `tasks` only in `idle`, so the board keeps the ones from the last State that had them when a
+  focus or Break State comes with none; looking away then shows them. The Break Page's "Up next"
+  still reads only the State's own agenda.
+- **Holding Pause to stop (#31).** A long press on Pause or Resume opens a pop-up on the top
+  layer ("Keep going", "Stop and log"); Stop and log sends `stop_pomodoro`. Pause and Resume act
+  on a short click, so letting go after the long press does not also pause. LVGL's long-press time
+  defaults to 400 ms; `ui.yaml` sets it to 1 s on every input device at boot, so the board and the
+  simulator agree without each naming its touchscreen. The long press is ignored, and Stop and
+  log dimmed, unless the Link is live, and a Mode change closes the pop-up. A stopped Pomodoro
+  plays no cue: its timer disappears instead of reaching zero.
 - **Countdown labels span the ring.** `align_to` places a label once, so the focus and Break
   countdowns are as wide as their ring with centered text, which keeps them centered whatever
   their width.
