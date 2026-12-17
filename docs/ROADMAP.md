@@ -103,15 +103,20 @@ Last updated: 2026-12-16
 Behavior that has automated tests but has never run against the real service, data or
 environment. Give the exact command to run, and tick each one when it is checked.
 
-- [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
-- [ ] The board connects to the fake broker in LAN mode: `hatch run sim-broker --lan`, put the
+- [x] The display builds and runs on the real Waveshare board (`display/device.yaml`, ESPHome
+      2026.11.2, chip rev v3.2): display right way up at rotation 180, GT911 touch (reset GPIO23,
+      mirrored x and y) for swipes, Task taps, Pause and Resume, and Wi-Fi through the C6 on its
+      factory hosted firmware. Checked 2026-12-16.
+- [x] The board connects to the fake broker in LAN mode: `hatch run sim-broker --lan`, put the
       printed `mqtt_host` and `mqtt_ca` in `display/secrets.yaml`, flash, and check that the
       board's TLS accepts the certificate for an IP host (the certificate names the IP both as an
       IP and as a DNS name, for TLS stacks that match only DNS names; the `.local` name is the
-      fallback), and that macOS lets the connection through its firewall. Tested only on loopback.
-- [ ] The Link on the real board: the simulator derives it from an HTTP poll, so the broker loss,
-      retained status and heartbeat paths run only once `device.yaml` wires MQTT (#15). Also confirm
-      that a Finished message queued at QoS 1 reaches the Bridge after it returns.
+      fallback), and that macOS lets the connection through its firewall. Checked 2026-12-16: the
+      board's TLS accepted the IP host and the firewall let it through.
+- [ ] The Link on the real board: connecting, going live on the retained State and heartbeat, and
+      Commands to the fake Bridge work over MQTT (2026-12-16). Still to check: the broker going away
+      (stop `sim-broker`), `link offline` and `link silent` from the fake Bridge, and that a
+      Finished message queued at QoS 1 reaches the Bridge after it returns.
 - [ ] The simulator against a real Bridge: `host` has no `mqtt` component (see DESIGN.md), so it
       needs an MQTT-to-HTTP relay; the display's own MQTT wiring is untested until `device.yaml`.
 - [ ] The desktop app's native window opens and shows the focus Page: with the fake broker and the
@@ -166,8 +171,7 @@ Tracked as sub-issues of #1 and of #17 (the desktop app).
 
 1. Desktop app (#17): merge `spec/17-desktop-app`, then check the native window by hand.
 2. Work through "Confirm against the real thing" with the real TaskNotes, broker and vault.
-3. #15 device config for the Waveshare ESP32-P4 board (wire MQTT to the display's `apply_state`,
-   Link and Command hooks), then #16 I2S DAC and Music Assistant player.
+3. #15: finish the board's Link checks above, then #16 I2S DAC and Music Assistant player.
 4. Board: bring `display/ui.yaml` in line with the contract's countdown rule ("When Finished is
    sent"): it still keeps `started_at` whenever kind, Task and length match, so back-to-back
    Pomodoros on one Task report the first one's start. The desktop app follows the new rule.

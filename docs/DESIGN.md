@@ -212,6 +212,27 @@ the raw body against a per-run random secret that the Bridge registers with Task
 earlier registration of the same URL, retried each poll until TaskNotes answers) and answers 401
 for a missing or wrong signature.
 
+### The board (#15)
+
+- **`device.yaml` is thin.** It supplies the hardware (MIPI DSI panel, GT911 touch, the C6 for
+  Wi-Fi, SNTP for the clock) and maps MQTT onto the hooks `ui.yaml` already defines for the
+  simulator: `apply_state`, `link_broker`, `link_bridge_status`, `link_heard`,
+  `transmit_command` and `transmit_finished`. All UI logic stays in `ui.yaml`.
+- **A State is heard at its own `sent_at`.** `device.yaml` calls `link_heard` for a State only
+  when its `sent_at` is within the staleness timeout, so the retained State the broker resends on
+  reconnect can't make the Link live (CONTRACT.md, "The Link"). Heartbeats are heard on arrival.
+- **Not a Home Assistant device.** MQTT discovery, the status topic, birth and will messages and
+  the log topic are all off, so the board publishes only the contract's topics. Its client id is
+  `heads-down-board`, with a persistent session.
+- **The Page is chosen again a second after boot.** On the board, `lvgl.page.show` called while
+  setup is still running is lost, so `ui.yaml`'s `on_boot` resets the shown Page and picks it
+  again once setup has settled. The simulator's slower start had hidden this.
+- **No global named `link`.** It clashes with POSIX `link()` in the ESP-IDF build; the Link's
+  global is `link_status`.
+- **Countdown labels span the ring.** `align_to` places a label once, so the focus and Break
+  countdowns are as wide as their ring with centered text, which keeps them centered whatever
+  their width.
+
 ### Desktop app
 
 A second display in a native window (spec #17), in `desk/` as the workspace package

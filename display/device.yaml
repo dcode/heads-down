@@ -1,0 +1,210 @@
+# The real board: Waveshare ESP32-P4-WIFI6-Touch-LCD-7B (1024 × 600 MIPI DSI, GT911 touch, Wi-Fi
+# through an ESP32-C6 over SDIO). Pins follow the community config in
+# agillis/esphome-modular-lvgl-buttons (hardware/waveshare-esp32-p4-wifi6-touch-lcd-7b.yaml) and
+# Waveshare's board package. Copy secrets.example.yaml to secrets.yaml (untracked) first, then:
+#
+#   cd display
+#   uvx --python 3.13 --from esphome==2026.11.2 --overrides esphome-overrides.txt \
+#     esphome run device.yaml
+#
+# Audio (ES8311, ES7210, amp on GPIO53) is left out until the now-playing Page needs it.
+
+substitutions:
+  # Which way up the panel is mounted; the touch transform below matches 180.
+  rotation: "180"
+
+esphome:
+  name: heads-down-board
+  friendly_name: heads-down (board)
+  min_version: 2026.11.1  # 2026.11.0 broke Wi-Fi through an older C6 firmware
+
+esp32:
+  variant: esp32p4
+  flash_size: 32MB
+  cpu_frequency: 360MHz
+  framework:
+    type: esp-idf
+    advanced:
+      execute_from_psram: true
+      enable_idf_experimental_features: true
+
+psram:
+  mode: hex
+  speed: 200MHz
+
+preferences:
+  flash_write_interval: 5min
+
+# Powers the DSI PHY.
+esp_ldo:
+  - voltage: 2.5V
+    channel: 3
+
+logger:
+  level: INFO
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# --- Network --------------------------------------------------------------------
+
+esp32_hosted:
+  variant: ESP32C6
+  reset_pin: GPIO54
+  cmd_pin: GPIO19
+  clk_pin: GPIO18
+  d0_pin: GPIO14
+  d1_pin: GPIO15
+  d2_pin: GPIO16
+  d3_pin: GPIO17
+  active_high: true
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+# Countdowns and the Link compare against the board's own clock.
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: !secret timezone
+
+# --- Display, backlight and touch ---------------------------------------------------
+
+display:
+  - platform: mipi_dsi
+    id: board_display
+    model: WAVESHARE-ESP32-P4-WIFI6-TOUCH-LCD-7B
+    reset_pin:
+      number: 33
+    update_interval: never
+    auto_clear_enabled: false
+    dimensions:
+      width: 1024
+      height: 600
+
+output:
+  - platform: ledc
+    id: backlight_pwm
+    pin: GPIO32
+    inverted: true
+    frequency: 1000Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 250ms
+
+i2c:
+  - id: bus_a
+    sda: GPIO7
+    scl: GPIO8
+    frequency: 400kHz
+
+touchscreen:
+  - platform: gt911
+    id: board_touch
+    i2c_id: bus_a
+    reset_pin: GPIO23
+    update_interval: 50ms
+    transform:
+      swap_xy: false
+      mirror_x: true
+      mirror_y: true
+
+lvgl:
+  rotation: ${rotation}
+
+packages:
+  ui: !include ui.yaml
+
+# --- MQTT: the contract's transport (docs/CONTRACT.md) ---------------------------------
+
+mqtt:
+  id: broker
+  broker: !secret mqtt_host
+  port: 8883
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  certificate_authority: !secret mqtt_ca
+  # A stable client id with a persistent session, so a Finished message queued while the Bridge is
+  # away is delivered when it returns.
+  client_id: heads-down-board
+  clean_session: false
+  keepalive: 15s
+  discovery: false
+  # Not a Home Assistant device: no status topic, birth or will, entity states or log topic.
+  topic_prefix: null
+  log_topic: null
+  birth_message:
+  will_message:
+  on_connect:
+    - script.execute:
+        id: link_broker
+        up: true
+  on_disconnect:
+    - script.execute:
+        id: link_broker
+        up: false
+  on_message:
+    - topic: focus/desk/state
+      qos: 1
+      then:
+        - script.execute:
+            id: apply_state
+            body: !lambda "return x;"
+        # A State is a sign of life as of its own `sent_at`, never its arrival, so the retained
+        # State resent on reconnect cannot make the Link live (CONTRACT.md, "The Link").
+        - if:
+            condition:
+              lambda: |-
+                std::string sent;
+                json::parse_json(x, [&sent](JsonObject root) -> bool {
+                  sent = std::string(root["sent_at"] | "");
+                  return true;
+                });
+                long long at = heads_down::parse_utc(sent);
+                return at > 0 && (long long) ::time(nullptr) - at <= ${staleness_timeout_s};
+            then:
+              - script.execute: link_heard
+    - topic: focus/desk/heartbeat
+      qos: 0
+      then:
+        - script.execute: link_heard
+    - topic: focus/desk/bridge
+      qos: 1
+      then:
+        - script.execute:
+            id: link_bridge_status
+            online: !lambda 'return x != "offline";'
+
+script:
+  # The UI calls this to send a Command: QoS 1, not retained.
+  - id: transmit_command
+    parameters:
+      payload: string
+    then:
+      - mqtt.publish:
+          topic: focus/desk/command
+          payload: !lambda "return payload;"
+          qos: 1
+          retain: false
+
+  # A countdown that ended while the Link was down. The persistent session queues it until the
+  # Bridge is back.
+  - id: transmit_finished
+    parameters:
+      payload: string
+    then:
+      - logger.log:
+          format: "Finished: %s"
+          args: ["payload.c_str()"]
+      - mqtt.publish:
+          topic: focus/desk/finished
+          payload: !lambda "return payload;"
+          qos: 1
+          retain: false

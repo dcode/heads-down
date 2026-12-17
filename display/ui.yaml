@@ -21,9 +21,14 @@ esphome:
   includes:
     - heads_down.h
   # Nothing has been heard yet, so the display starts on the disconnected Page.
+  # On the board a Page change asked for during setup is lost (LVGL isn't ready yet), so the Page is
+  # chosen again once setup has settled.
   on_boot:
     priority: -100
     then:
+      - script.execute: update_link
+      - delay: 1s
+      - lambda: id(shown_mode) = "";
       - script.execute: update_link
 
 json:
@@ -129,7 +134,7 @@ globals:
   - { id: music_playing, type: bool, initial_value: "true" }
   - { id: st_kind, type: std::string, initial_value: '""' }
   # The Link: derived from what the transport reports (see the link_* scripts below).
-  - { id: link, type: std::string, initial_value: '"offline"' }
+  - { id: link_status, type: std::string, initial_value: '"offline"' }
   - { id: link_broker_up, type: bool, initial_value: "false" }
   - { id: link_bridge_online, type: bool, initial_value: "true" }
   - { id: link_heard_at, type: long long, initial_value: "0" }
@@ -176,11 +181,11 @@ script:
   - id: update_link
     then:
       - lambda: |-
-          std::string previous = id(link);
-          id(link) = heads_down::link_state(id(link_broker_up), id(link_bridge_online), id(link_heard_at),
+          std::string previous = id(link_status);
+          id(link_status) = heads_down::link_state(id(link_broker_up), id(link_bridge_online), id(link_heard_at),
                                             (long long) ::time(nullptr), ${staleness_timeout_s});
-          if (id(link) != previous) ESP_LOGI("link", "Link is now %s", id(link).c_str());
-          if (id(link) != "live") id(st_fresh) = false;
+          if (id(link_status) != previous) ESP_LOGI("link", "Link is now %s", id(link_status).c_str());
+          if (id(link_status) != "live") id(st_fresh) = false;
       - script.execute: report_finished
       - script.execute: resolve_mode
       - script.execute: show_mode_page
@@ -194,7 +199,7 @@ script:
     then:
       - lambda: |-
           bool expired = id(st_has_timer) && id(st_running) && id(st_ends_at) <= (long long) ::time(nullptr);
-          bool live = id(link) == "live" && !id(st_mode).empty() && (id(st_fresh) || !expired);
+          bool live = id(link_status) == "live" && !id(st_mode).empty() && (id(st_fresh) || !expired);
           bool counting = id(st_has_timer) && id(st_running) && id(st_ends_at) > (long long) ::time(nullptr);
           id(eff_mode) = (live || counting) ? id(st_mode) : std::string("disconnected");
 
@@ -204,7 +209,7 @@ script:
       - if:
           condition:
             lambda: |-
-              return id(link) != "live" && id(st_has_timer) && id(st_running) && id(st_ends_at) > 0 &&
+              return id(link_status) != "live" && id(st_has_timer) && id(st_running) && id(st_ends_at) > 0 &&
                      id(st_ends_at) <= (long long) ::time(nullptr) && id(st_ends_at) != id(finished_for);
           then:
             - lambda: |-
@@ -221,14 +226,14 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(link) != "live";'
+            lambda: 'return id(link_status) != "live";'
           then:
             - lvgl.label.update:
                 id: lbl_link
-                text: !lambda 'return id(link) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
+                text: !lambda 'return id(link_status) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
             - lvgl.label.update:
                 id: lbl_banner
-                text: !lambda 'return id(link) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
+                text: !lambda 'return id(link_status) == "stale" ? std::string("Bridge not responding") : std::string("Bridge offline");'
             - lvgl.widget.show: link_badge
           else:
             - lvgl.widget.hide: link_badge
@@ -631,7 +636,7 @@ script:
       # Pause and Resume need the Bridge, so they look disabled until the Link is live.
       - if:
           condition:
-            lambda: 'return id(link) == "live";'
+            lambda: 'return id(link_status) == "live";'
           then:
             - lvgl.widget.update: { id: btn_pause, opa: COVER }
           else:
@@ -655,7 +660,7 @@ script:
             - lvgl.widget.hide: box_meeting_running
       - if:
           condition:
-            lambda: 'return id(st_has_timer) && id(st_running) && id(link) == "live";'
+            lambda: 'return id(st_has_timer) && id(st_running) && id(link_status) == "live";'
           then:
             - lvgl.widget.show: btn_meeting_pause
           else:
@@ -743,7 +748,7 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(link) == "live";'
+            lambda: 'return id(link_status) == "live";'
           then:
             - lambda: id(outbox) = heads_down::command_json(name, task_id);
             - script.execute:
@@ -865,6 +870,10 @@ lvgl:
               pad_all: 0
         - label:
             id: lbl_time
+            # As wide as the ring with centered text: align_to places a label once, so a
+            # narrower or wider countdown would otherwise drift off center.
+            width: 440
+            text_align: CENTER
             align_to: { id: arc_focus, align: CENTER, y: -14 }
             text: "18:42"
             text_font: f_timer
@@ -947,6 +956,10 @@ lvgl:
               pad_all: 0
         - label:
             id: lbl_break_time
+            # As wide as the ring with centered text: align_to places a label once, so a
+            # narrower or wider countdown would otherwise drift off center.
+            width: 440
+            text_align: CENTER
             align_to: { id: arc_break, align: CENTER, y: -14 }
             text: "4:12"
             text_font: f_timer

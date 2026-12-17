@@ -10,7 +10,8 @@ board and in a desktop simulator.
 | `esphome-overrides.txt` | Intel-Mac dependency pins that `python -m heads_down.sim` passes to `uvx --overrides`. |
 | `components/sdl_tap/` | Simulator-only touchscreen, so quick clicks and trackpad taps register. |
 | `sim.yaml` | Desktop simulator: `host` platform with an SDL window and mouse-as-touch. |
-| `device.yaml` | The real board (not written yet). |
+| `device.yaml` | The real board: MIPI DSI panel, GT911 touch, Wi-Fi through the C6, MQTT over TLS. |
+| `secrets.example.yaml` | Template for the untracked `secrets.yaml` that `device.yaml` reads. |
 
 ## Run the simulator
 
@@ -98,11 +99,29 @@ messages, printing each one. The same `mode` and `link` commands work: `link off
 retained `offline` status, `link silent` stops the State and heartbeats, and `link live` brings
 them back. `--broker-host`, `--broker-port` and `--ca-file` point it at another broker.
 
+## Build and flash the board
+
+Copy `secrets.example.yaml` to `secrets.yaml` (untracked) and fill in Wi-Fi, time zone, OTA
+password and the broker. Then, from `display/`, with the board on USB:
+
+```sh
+uvx --python 3.13 --from esphome==2026.11.2 --overrides esphome-overrides.txt \
+  esphome run device.yaml                 # build, flash, then follow the log
+```
+
+After the first flash, `esphome run` can also update the board over Wi-Fi. Pins and versions are
+explained in `device.yaml`'s comments. Don't use ESPHome 2026.11.0, which broke Wi-Fi through an
+older C6 firmware. ESPHome stops supporting Intel Macs by 2027.6, so build on an Apple Silicon Mac
+or in a Linux container after that.
+
+Before the first flash, back up the factory firmware with `esptool read-flash 0 0x2000000` so the
+launcher demo can be restored.
+
 ## Current state
 
 - All eight pages render real State and send Commands in the simulator.
 - `ui.yaml` expects the including config to define the script `transmit_command` and to call the
-  script `apply_state` with each State JSON document. `device.yaml` will do both over MQTT.
+  script `apply_state` with each State JSON document. `device.yaml` does both over MQTT.
 - The Link (`live`, `stale`, `offline`) is derived in `ui.yaml` from three reports the including
   config makes: `link_broker(up)`, `link_bridge_status(online)` and `link_heard` (a State or
   heartbeat arrived). A badge shows in the top-right corner whenever it is not `live`; a running
@@ -112,7 +131,7 @@ them back. `--broker-host`, `--broker-port` and `--ca-file` point it at another 
   `live` is sent through the script `transmit_finished` (a Finished message). The display boots on
   the disconnected Page until the first State arrives.
 - `ui.yaml` also needs the including config to define the script `transmit_finished`. `device.yaml`
-  will map it to `focus/desk/finished` at QoS 1.
+  maps it to `focus/desk/finished` at QoS 1.
 - The agenda renders at most five entries; the now-playing page is still sample data.
 - Fonts come from Google Fonts at build time: Roboto Condensed for text,
   Material Icons for glyphs.
