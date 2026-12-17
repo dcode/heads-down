@@ -144,6 +144,9 @@ environment. Give the exact command to run, and tick each one when it is checked
       that the Task note gets one `heads-down:` time entry.
 - [ ] TaskNotes accepts the Task query the Bridge sends (`POST /api/tasks/query` with `YYYY-MM-DD`
       due/scheduled values): start the Bridge against a vault and check the idle `tasks` list.
+      The first real run was refused (`Operator 'is' is not valid for property
+      'status.isCompleted'`); booleans now use `is-not-checked`, and the fake TaskNotes refuses
+      operators the real one does. Check that the warning is gone and today's Tasks appear.
 - [ ] TaskNotes' real `/api/pomodoro/status` shape (`isRunning`, `timeRemaining`, `currentSession`
       with `taskPath`, `plannedDuration` in minutes, `type`), `/api/webhooks` registration and the
       signature over the raw body: start a Pomodoro from the display with the Bridge running.

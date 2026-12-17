@@ -92,3 +92,25 @@ async def test_client_reports_an_unexpected_shape(tasknotes: FakeTaskNotes, data
 async def test_client_returns_task_refs(tasknotes: FakeTaskNotes) -> None:
     tasknotes.stub_ok("POST", "/api/tasks/query", {"tasks": [{"id": "a.md", "title": "A"}]})
     assert await TaskNotesClient(tasknotes).today_tasks(TODAY) == (TaskRef("a.md", "A"),)
+
+
+@pytest.mark.parametrize(
+    ("condition", "error"),
+    [
+        (
+            {"property": "status.isCompleted", "operator": "is", "value": False},
+            "Child 0: Operator 'is' is not valid for property 'status.isCompleted'",
+        ),
+        (
+            {"id": "c1", "property": "nope", "operator": "is", "value": "x"},
+            "Child 0: Unknown property: nope (condition 'c1')",
+        ),
+    ],
+)
+async def test_fake_refuses_a_query_tasknotes_would_refuse(
+    tasknotes: FakeTaskNotes, condition: dict[str, Any], error: str
+) -> None:
+    tasknotes.stub_ok("POST", "/api/tasks/query", {"tasks": []})
+    query = {"type": "group", "children": [{"type": "condition", **condition}]}
+    reply = await tasknotes.request("POST", "/api/tasks/query", query)
+    assert reply == {"success": False, "error": error}

@@ -17,11 +17,52 @@ class Call:
     body: dict[str, Any] | None
 
 
+# The operators TaskNotes accepts per filter property, from its `FilterUtils` (the properties the
+# Bridge queries on). Boolean properties take `is-checked`/`is-not-checked` with no value.
+_DATE_OPERATORS = (
+    "is",
+    "is-not",
+    "is-before",
+    "is-after",
+    "is-on-or-before",
+    "is-on-or-after",
+    "is-empty",
+    "is-not-empty",
+)
+_BOOLEAN_OPERATORS = ("is-checked", "is-not-checked")
+QUERY_OPERATORS: dict[str, tuple[str, ...]] = {
+    "due": _DATE_OPERATORS,
+    "scheduled": _DATE_OPERATORS,
+    "archived": _BOOLEAN_OPERATORS,
+    "status.isCompleted": _BOOLEAN_OPERATORS,
+}
+
+
+def query_error(node: dict[str, Any]) -> str | None:
+    """Return the error TaskNotes gives for an invalid filter query, or None if it is valid.
+
+    Unknown properties are refused too, so a property the Bridge starts using must be added to
+    `QUERY_OPERATORS` from TaskNotes' own list.
+    """
+    if node.get("type") == "group":
+        for index, child in enumerate(node.get("children", [])):
+            if (error := query_error(child)) is not None:
+                return f"Child {index}: {error}"
+        return None
+    prop, operator = node.get("property"), node.get("operator")
+    if prop not in QUERY_OPERATORS:
+        return f"Unknown property: {prop} (condition '{node.get('id')}')"
+    if operator not in QUERY_OPERATORS[prop]:
+        return f"Operator '{operator}' is not valid for property '{prop}'"
+    return None
+
+
 class FakeTaskNotes:
     """Stands in for the TaskNotes HTTP API.
 
     Stub a response per `(method, path)` with `stub`. Several stubs queue up in order and the
-    last one repeats. An unstubbed route answers like the real API does on failure.
+    last one repeats. An unstubbed route answers like the real API does on failure, and so does a
+    task query with an operator TaskNotes does not accept for its property.
     """
 
     def __init__(self) -> None:
@@ -49,6 +90,8 @@ class FakeTaskNotes:
         self.calls.append(Call(key[0], path, body))
         if (effect := self._effects.get(key)) is not None:
             effect()
+        if key == ("POST", "/api/tasks/query") and (error := query_error(body or {})) is not None:
+            return {"success": False, "error": error}
         queue = self._stubs.get(key)
         if not queue:
             return {"success": False, "error": f"no stub for {key[0]} {path}"}

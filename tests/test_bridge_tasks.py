@@ -93,8 +93,8 @@ async def test_query_asks_for_open_unarchived_tasks_due_or_scheduled_today(
     assert body["type"] == "group"
     assert body["conjunction"] == "and"
     found = conditions(body)
-    assert ("status.isCompleted", "is", False) in found
-    assert ("archived", "is", False) in found
+    assert ("status.isCompleted", "is-not-checked", None) in found
+    assert ("archived", "is-not-checked", None) in found
     assert ("due", "is", "2026-01-05") in found
     assert ("scheduled", "is", "2026-01-05") in found
     task.cancel()
