@@ -75,18 +75,24 @@ class HttpTaskNotesApi:
         return decoded
 
 
-def _condition(ids: itertools.count[int], prop: str, value: str | bool) -> dict[str, Any]:  # noqa: FBT001 - JSON value
+def _condition(
+    ids: itertools.count[int], prop: str, operator: str, value: str | None = None
+) -> dict[str, Any]:
     return {
         "type": "condition",
         "id": f"c{next(ids)}",
         "property": prop,
-        "operator": "is",
+        "operator": operator,
         "value": value,
     }
 
 
 def today_query(today: date) -> dict[str, Any]:
-    """Build the FilterQuery for open, unarchived Tasks due or scheduled on `today`."""
+    """Build the FilterQuery for open, unarchived Tasks due or scheduled on `today`.
+
+    TaskNotes accepts only `is-checked`/`is-not-checked`, with no value, on its boolean
+    properties (`status.isCompleted`, `archived`); dates take `is` with `YYYY-MM-DD`.
+    """
     ids = itertools.count(1)
     day = today.isoformat()
     return {
@@ -94,13 +100,16 @@ def today_query(today: date) -> dict[str, Any]:
         "id": "root",
         "conjunction": "and",
         "children": [
-            _condition(ids, "status.isCompleted", False),  # noqa: FBT003 - JSON value
-            _condition(ids, "archived", False),  # noqa: FBT003 - JSON value
+            _condition(ids, "status.isCompleted", "is-not-checked"),
+            _condition(ids, "archived", "is-not-checked"),
             {
                 "type": "group",
                 "id": "when",
                 "conjunction": "or",
-                "children": [_condition(ids, "due", day), _condition(ids, "scheduled", day)],
+                "children": [
+                    _condition(ids, "due", "is", day),
+                    _condition(ids, "scheduled", "is", day),
+                ],
             },
         ],
     }

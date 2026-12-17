@@ -353,6 +353,10 @@ unchanged and depends on the Bridge package, never the other way round.
   persistent sessions), a fake clock, a fake TaskNotes API with stubbed responses, a signed webhook
   sender and a temporary vault. Bridge tests publish and receive messages through it and assert on
   what comes out, never on internals.
+- The fake TaskNotes refuses a task query the way the real one does: an operator TaskNotes does
+  not accept for a property, or a property it does not know, gets its error envelope. Stubs alone
+  let a query the real API refuses (`is` on the boolean `status.isCompleted`) pass every test, and
+  the first real run found it. The accepted operators are copied from TaskNotes' `FilterUtils`.
 - The desktop app's seam is "MQTT in, screen out": State goes in through the same in-memory
   broker, time moves on the fake clock, and NiceGUI's simulated user (no browser or window)
   asserts on what is visible and clickable, while Commands are read back from the broker.
