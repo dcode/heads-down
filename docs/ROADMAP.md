@@ -7,8 +7,9 @@ Last updated: 2026-12-17
 
 ## Where things stand
 
-- **Version:** 0.5.0, tagged `v0.5.0` (the desktop display app, a multi-client fake broker, the
-  fake Bridge over MQTT, and recording an offline Pomodoro once across displays).
+- **Version:** 0.6.0 (timed scheduled Tasks on the agenda; also the first fixes from running
+  against a real TaskNotes and vault: the Task query, Task paths, the daily note's location and
+  the meeting-soon row). Tag `v0.6.0` on the merged commit on `main`.
   The minor version is bumped when an independent, working feature is completed.
 - **State:** the Bridge and the contract are implemented and tested against fakes. The display
   runs in the desktop simulator against a fake Bridge. The desktop app (#17) is feature-complete
