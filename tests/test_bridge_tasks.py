@@ -70,8 +70,8 @@ async def test_idle_state_lists_todays_tasks(
     tasknotes.stub(
         *QUERY,
         tasks_envelope(
-            {"id": "Tasks/Write.md", "title": "Write report"},
-            {"id": "Tasks/Call.md", "title": "Call back"},
+            {"path": "Tasks/Write.md", "title": "Write report"},
+            {"path": "Tasks/Call.md", "title": "Call back"},
         ),
     )
     task = asyncio.create_task(bridge.run())
@@ -109,7 +109,7 @@ async def test_a_failure_keeps_the_previous_list_and_is_reported(
 ) -> None:
     tasknotes.stub(
         *QUERY,
-        tasks_envelope({"id": "Tasks/Write.md", "title": "Write report"}),
+        tasks_envelope({"path": "Tasks/Write.md", "title": "Write report"}),
         {"success": False, "error": "boom"},
     )
     task = asyncio.create_task(bridge.run())

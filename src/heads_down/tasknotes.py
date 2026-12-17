@@ -115,6 +115,15 @@ def today_query(today: date) -> dict[str, Any]:
     }
 
 
+def _task_ref(item: Any) -> TaskRef:  # noqa: ANN401 - JSON
+    """Name a TaskNotes task by its `path`, the key its API finds a Task by.
+
+    TaskNotes' own `id` is an optional frontmatter field that older Tasks lack, so it cannot
+    stand in for the path (`/api/pomodoro/start` and the status's `taskPath` both use the path).
+    """
+    return TaskRef.from_dict({"id": item["path"], "title": item["title"]})
+
+
 class TaskNotesClient:
     """Domain-level queries over a `TaskNotesApi`."""
 
@@ -133,7 +142,7 @@ class TaskNotesClient:
             msg = f"TaskNotes refused the task query: {envelope.get('error', 'no reason given')}"
             raise TaskNotesError(msg)
         try:
-            return tuple(TaskRef.from_dict(item) for item in envelope["data"]["tasks"])
+            return tuple(_task_ref(item) for item in envelope["data"]["tasks"])
         except KeyError, TypeError, ContractError:
             msg = "TaskNotes task query answered with an unexpected shape"
             raise TaskNotesError(msg) from None
