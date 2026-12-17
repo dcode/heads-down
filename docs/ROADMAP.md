@@ -3,7 +3,7 @@
 Read this first when coming back to the project. The design and the reasons behind it are in
 [DESIGN.md](DESIGN.md). Update this file in the same commit as the work it describes.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-16
 
 ## Where things stand
 
@@ -93,6 +93,10 @@ Last updated: 2026-12-07
       broker clears a retained message on an empty retained one; now playing's back link reads
       "‹ Clock" from the clock; tests assert over MQTT instead of internals; duplicated code,
       the unreachable placeholder Page and unclear names cleaned up
+- [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
+      for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
+      `.local` name, in a server certificate reissued from the same CA; prints the board's
+      `mqtt_host` and `mqtt_ca` and warns that the broker is open to the local network
 
 ## Confirm against the real thing
 
@@ -100,6 +104,11 @@ Behavior that has automated tests but has never run against the real service, da
 environment. Give the exact command to run, and tick each one when it is checked.
 
 - [ ] The display builds and runs on the real Waveshare board (`device.yaml` is not written yet).
+- [ ] The board connects to the fake broker in LAN mode: `hatch run sim-broker --lan`, put the
+      printed `mqtt_host` and `mqtt_ca` in `display/secrets.yaml`, flash, and check that the
+      board's TLS accepts the certificate for an IP host (the certificate names the IP both as an
+      IP and as a DNS name, for TLS stacks that match only DNS names; the `.local` name is the
+      fallback), and that macOS lets the connection through its firewall. Tested only on loopback.
 - [ ] The Link on the real board: the simulator derives it from an HTTP poll, so the broker loss,
       retained status and heartbeat paths run only once `device.yaml` wires MQTT (#15). Also confirm
       that a Finished message queued at QoS 1 reaches the Bridge after it returns.

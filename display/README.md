@@ -137,3 +137,34 @@ TaskNotes, so taps in the simulator start and pause real Pomodoros.
 Other MQTT clients can connect to the same port alongside the Bridge, such as a second display
 with its own client id, using the same CA file and any user name and password. The desktop app is
 one; [desk/README.md](../desk/README.md) has the commands to run it next to the real Bridge.
+
+### The real board with the fake broker
+
+The board on Wi-Fi can connect to the fake broker too, before a real broker is set up. Start it
+in LAN mode:
+
+```sh
+hatch run sim-broker --lan       # or --lan-ip 192.0.2.10 if the detected address is wrong
+```
+
+It listens for MQTT on every interface (`--host ADDRESS` picks one), keeps the simulator's HTTP
+on loopback, and prints, after the Bridge's `[mqtt]` table, what the board needs: this machine's
+LAN address and the CA file. The server certificate is issued again from the same CA when it does
+not yet name that address, so a Bridge or desktop app that trusts the CA needs no change. In
+`display/secrets.yaml` set:
+
+```yaml
+mqtt_host: "192.0.2.10"   # the printed LAN address
+mqtt_ca: |                # the contents of the printed CA file (~/.config/heads-down/sim/ca.pem)
+  -----BEGIN CERTIFICATE-----
+  ...
+  -----END CERTIFICATE-----
+```
+
+The printed output includes this block ready to paste. `mqtt_username` and `mqtt_password` can be
+anything. The certificate also names this machine's `.local` name, which can be used as
+`mqtt_host` instead. macOS may ask whether Python may accept incoming connections; allow it.
+
+**LAN mode exposes an unauthenticated broker to the local network:** anyone on it can connect
+with any user name and password and read or publish every topic. Use it on a network you trust
+and stop the broker when you are done.

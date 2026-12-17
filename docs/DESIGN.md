@@ -395,6 +395,17 @@ simulator was its only display. Its view of the Link for the simulator counts on
 heartbeat messages as hearing from the Bridge.
 The simulator's HTTP port is 8766 so it doesn't collide with the Bridge's webhook port.
 
+`--lan` lets the real board on Wi-Fi use the same broker before a real one is set up. MQTT then
+listens on every interface (or the `--host` address) while the simulator's HTTP stays on
+loopback. The board connects by IP, so the server certificate names this machine's LAN address,
+found without any network traffic by "connecting" a UDP socket towards a private address and
+reading the source address the route picks (`--lan-ip` overrides it). The certificate also names
+the machine's `.local` name and the IP as a DNS name, since some embedded TLS stacks compare an
+IP host only against DNS names. When the existing server certificate lacks a needed name it is
+issued again from the same CA, so anything that already trusts the CA keeps working, and a LAN
+certificate still covers loopback. The broker accepts any password, so LAN mode is opt-in,
+loopback stays the default, and the broker prints a warning whenever it listens beyond loopback.
+
 ### Documentation site
 
 Zensical builds `docs/site` and a GitHub Actions workflow publishes it to GitHub Pages. User pages

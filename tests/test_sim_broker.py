@@ -346,3 +346,172 @@ async def test_long_packets_round_trip() -> None:
 
 def test_default_clock_is_aware() -> None:
     assert FakeBroker().clock().tzinfo is UTC
+
+
+LAN_IP = "192.0.2.10"
+LAN_NAMES = sim_broker.subject_alt_names(LAN_IP, "desk-mac.local")
+
+
+def test_subject_alt_names_add_the_lan_ip_and_name_to_the_local_ones() -> None:
+    assert LAN_NAMES == (
+        "DNS:localhost",
+        "IP:127.0.0.1",
+        "DNS:desk-mac.local",
+        "IP:192.0.2.10",
+        "DNS:192.0.2.10",  # for TLS stacks that match an IP host against DNS names only
+    )
+    assert sim_broker.subject_alt_names(None, None) == sim_broker.LOCAL_NAMES
+
+
+@pytest.mark.parametrize(
+    ("hostname", "expected"),
+    [("desk-mac", "desk-mac.local"), ("Desk-Mac.example.com", "Desk-Mac.local"), ("", None)],
+)
+def test_local_name(hostname: str, expected: str | None) -> None:
+    assert sim_broker.local_name(hostname) == expected
+
+
+def test_local_name_defaults_to_this_machine() -> None:
+    name = sim_broker.local_name()
+    assert name is None or name.endswith(".local")
+
+
+async def handshake(port: int, ca: Path, server_hostname: str) -> None:
+    """Connect over loopback, checking the server certificate against another name."""
+    _, writer = await asyncio.open_connection(
+        "127.0.0.1",
+        port,
+        ssl=ssl.create_default_context(cafile=ca),
+        server_hostname=server_hostname,
+    )
+    writer.close()
+
+
+async def test_a_lan_certificate_is_valid_for_the_lan_ip_and_name(tmp_path: Path) -> None:
+    ca, cert, key = sim_broker.ensure_certificates(tmp_path, LAN_NAMES)
+    assert set(LAN_NAMES) <= sim_broker.certificate_names(cert)
+    server = await asyncio.start_server(
+        FakeBroker().serve_mqtt, "127.0.0.1", 0, ssl=sim_broker.server_context(cert, key)
+    )
+    async with server:
+        port = server.sockets[0].getsockname()[1]
+        for name in (LAN_IP, "desk-mac.local", "localhost", "127.0.0.1"):
+            await handshake(port, ca, name)
+        with pytest.raises(ssl.SSLCertVerificationError):
+            await handshake(port, ca, "192.0.2.99")
+
+
+def test_the_server_certificate_is_reissued_from_the_same_ca_for_new_names(
+    tmp_path: Path,
+) -> None:
+    ca, cert, _ = sim_broker.ensure_certificates(tmp_path)
+    ca_before, cert_before = ca.read_bytes(), cert.read_bytes()
+    assert sim_broker.certificate_names(cert) == set(sim_broker.LOCAL_NAMES)
+    assert sim_broker.ensure_certificates(tmp_path, LAN_NAMES)[0] == ca
+    assert ca.read_bytes() == ca_before
+    assert cert.read_bytes() != cert_before
+    assert set(LAN_NAMES) <= sim_broker.certificate_names(cert)
+    lan_cert = cert.read_bytes()
+    sim_broker.ensure_certificates(tmp_path)  # the LAN certificate also covers loopback
+    assert cert.read_bytes() == lan_cert
+
+
+def test_a_ca_without_its_key_is_replaced(tmp_path: Path) -> None:
+    ca, _, _ = sim_broker.ensure_certificates(tmp_path)
+    before = ca.read_bytes()
+    (tmp_path / "ca.key").unlink()
+    sim_broker.ensure_certificates(tmp_path, LAN_NAMES)
+    assert ca.read_bytes() != before
+    assert (tmp_path / "ca.key").exists()
+
+
+def test_detect_lan_ip_reads_the_address_a_route_would_use() -> None:
+    assert sim_broker.detect_lan_ip("127.0.0.1") == "127.0.0.1"
+
+
+def test_detect_lan_ip_without_a_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unreachable(*_: object) -> None:
+        raise OSError
+
+    monkeypatch.setattr(sim_broker.socket.socket, "connect", unreachable)
+    assert sim_broker.detect_lan_ip() is None
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        (sim_broker.Options(), "127.0.0.1"),
+        (sim_broker.Options(lan=True), "0.0.0.0"),  # noqa: S104 - what LAN mode listens on
+        (sim_broker.Options(lan=True, host="192.0.2.10"), "192.0.2.10"),
+    ],
+)
+def test_bind_host(options: sim_broker.Options, expected: str) -> None:
+    assert sim_broker.bind_host(options) == expected
+
+
+def test_parse_args_for_lan_mode() -> None:
+    assert sim_broker.parse_args(["--lan"]) == sim_broker.Options(lan=True)
+    assert sim_broker.parse_args(["--lan-ip", LAN_IP, "--host", "0.0.0.0"]) == (  # noqa: S104 - parsed only
+        sim_broker.Options(lan=True, lan_ip=LAN_IP, host="0.0.0.0")  # noqa: S104 - parsed only
+    )
+
+
+def test_prepare_on_loopback_keeps_the_local_certificate(tmp_path: Path) -> None:
+    setup = sim_broker.prepare(sim_broker.Options(cert_dir=tmp_path), detect=lambda: None)
+    assert setup == sim_broker.Setup("127.0.0.1", *sim_broker.ensure_certificates(tmp_path))
+    assert sim_broker.certificate_names(setup.cert) == set(sim_broker.LOCAL_NAMES)
+
+
+def test_prepare_for_the_lan_detects_the_ip_and_names_it_in_the_certificate(
+    tmp_path: Path,
+) -> None:
+    options = sim_broker.Options(cert_dir=tmp_path, lan=True)
+    setup = sim_broker.prepare(options, detect=lambda: LAN_IP, hostname="desk-mac")
+    assert (setup.host, setup.lan_ip, setup.lan_name) == ("0.0.0.0", LAN_IP, "desk-mac.local")  # noqa: S104 - expected value
+    assert set(LAN_NAMES) <= sim_broker.certificate_names(setup.cert)
+
+
+def test_prepare_uses_a_given_lan_ip(tmp_path: Path) -> None:
+    options = sim_broker.Options(cert_dir=tmp_path, lan=True, lan_ip="198.51.100.7")
+    setup = sim_broker.prepare(options, detect=lambda: LAN_IP, hostname="")
+    assert (setup.lan_ip, setup.lan_name) == ("198.51.100.7", None)
+    assert "IP:198.51.100.7" in sim_broker.certificate_names(setup.cert)
+
+
+def test_prepare_for_the_lan_without_an_ip_says_what_to_do(tmp_path: Path) -> None:
+    options = sim_broker.Options(cert_dir=tmp_path, lan=True)
+    with pytest.raises(SystemExit, match="--lan-ip"):
+        sim_broker.prepare(options, detect=lambda: None)
+
+
+def test_banner_on_loopback(certificates: tuple[Path, Path, Path]) -> None:
+    ca = certificates[0]
+    text = sim_broker.banner(sim_broker.Setup("127.0.0.1", *certificates), 8883)
+    assert text == (
+        "Fake broker ready. In the Bridge's config use:\n\n"
+        f'[mqtt]\nhost = "localhost"\nport = 8883\nusername = "bridge"\nca_file = "{ca}"\n'
+    )
+
+
+def test_banner_for_the_lan(certificates: tuple[Path, Path, Path]) -> None:
+    ca = certificates[0]
+    setup = sim_broker.Setup("0.0.0.0", *certificates, lan_ip=LAN_IP, lan_name="desk-mac.local")  # noqa: S104 - a LAN setup
+    text = sim_broker.banner(setup, 8883)
+    assert '[mqtt]\nhost = "localhost"\n' in text
+    assert f'mqtt_host: "{LAN_IP}"' in text
+    assert f"CA file: {ca}" in text
+    assert "desk-mac.local" in text
+    pem = ca.read_text().strip().splitlines()
+    assert "mqtt_ca: |\n" + "".join(f"  {line}\n" for line in pem) in text
+    assert "WARNING" in text
+    assert "any user name and password" in text
+
+
+def test_banner_names_a_specific_bind_address_for_the_bridge(
+    certificates: tuple[Path, Path, Path],
+) -> None:
+    setup = sim_broker.Setup(LAN_IP, *certificates, lan_ip=LAN_IP)
+    text = sim_broker.banner(setup, 1883)
+    assert f'host = "{LAN_IP}"\nport = 1883\n' in text
+    assert "desk-mac.local" not in text
+    assert "device.yaml connects on port 8883; this broker listens on 1883" in text
