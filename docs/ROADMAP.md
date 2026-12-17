@@ -104,6 +104,13 @@ Last updated: 2026-12-16
       about 1 s, or Shift+S, opens a "Keep going" / "Stop and log" confirmation that sends
       `stop_pomodoro`, only while the Link is live, and closes on a Mode change. Hold, release
       and keys were driven in headless Chromium against the fake broker and fake Bridge
+- [x] Board look-away and hold to stop (#31, part of #29): on the focus or Break Page a swipe up
+      from the bottom edge shows the idle Pages with a countdown chip (tap it to go back; a Mode
+      change returns by itself; Task rows can't start a Pomodoro meanwhile). Holding Pause for
+      about a second ("Hold to stop" under it) opens Keep going / Stop and log, which sends
+      `stop_pomodoro`, only while the Link is live. A focus or Break State keeps the last idle
+      agenda and Tasks, since the Bridge sends them only in `idle`. Driven in the simulator
+      against the fake Bridge; the board is still to check by hand
 - [x] Fake broker LAN mode (`hatch run sim-broker --lan`): MQTT on every interface (or `--host`)
       for the real board on Wi-Fi, the LAN address detected (or `--lan-ip`) and named, with the
       `.local` name, in a server certificate reissued from the same CA; prints the board's
@@ -190,6 +197,18 @@ environment. Give the exact command to run, and tick each one when it is checked
       dragged off the button does nothing; (4) after "Keep going" the next click on Pause works;
       (5) Shift+S, Down, Up and Escape work with the window focused; (6) the "Agenda" handle and
       the chip look right beside the board's Pages.
+- [ ] Look-away and hold to stop on the real board (#31): flash `display/device.yaml`, run
+      `hatch run sim-broker --lan` and `hatch run sim-bridge --mqtt`, type `mode idle` then
+      `mode focus`. Check that (1) a swipe up starting on the handle at the bottom edge shows the
+      agenda with the countdown chip, which ticks every second, and that sideways swipes along the
+      edge or upward drags starting higher up do nothing; a swipe that starts within a few pixels
+      of the edge may need the strip made taller if the GT911 misses it; (2) swiping between the
+      idle Pages still works, a Task tap starts nothing, and tapping the chip returns to the timer;
+      (3) `mode break` while looking away returns to the Break Page by itself; (4) a quick tap on
+      Pause still pauses, a one-second hold opens the pop-up without pausing, Keep going closes it,
+      and Stop and log sends `stop_pomodoro` (printed by the fake Bridge) with no end beep;
+      (5) `link offline`: holding Pause does nothing and Stop and log is dimmed; (6) the pop-up
+      closes on `mode idle`.
 - [x] Timer cues on the board's speaker: a chirp when a Pomodoro starts, three beeps when a
       countdown reaches zero (checked with the speaker that came with the board, 2026-12-16).
 

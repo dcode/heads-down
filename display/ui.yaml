@@ -10,6 +10,10 @@
 #   page_meeting_soon, page_after    - meeting interrupt and follow-up
 #   page_disconnected                - clock with a bridge-offline banner (also the boot page)
 #
+# Looking away: a swipe up from the bottom edge of the focus or Break Page shows the idle Pages
+# while the countdown keeps running, with a countdown chip (on the top layer) that returns to the
+# timer. A long press on Pause opens a pop-up that can send `stop_pomodoro`.
+#
 # The UI renders the contract's State (docs/CONTRACT.md) and sends its Commands. It is
 # transport-agnostic: the including config feeds each State JSON document to the script
 # `apply_state` and must define the script `transmit_command` (payload: string) that delivers a
@@ -26,6 +30,11 @@ esphome:
   on_boot:
     priority: -100
     then:
+      # Holding Pause to stop needs a deliberate press: about a second instead of LVGL's 400 ms.
+      # Set on every input device here so the board and the simulator share it.
+      - lambda: |-
+          for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev))
+            lv_indev_set_long_press_time(indev, 1000);
       - script.execute: update_link
       - delay: 1s
       - lambda: id(shown_mode) = "";
@@ -144,6 +153,10 @@ globals:
   # The countdown each cue was last played for, so a cue plays once.
   - { id: cue_started_for, type: long long, initial_value: "0" }
   - { id: cue_ended_for, type: long long, initial_value: "0" }
+  # Looking away: the idle Pages shown over a running focus or Break, and where the swipe began.
+  - { id: looking_away, type: bool, initial_value: "false" }
+  - { id: look_press_x, type: int, initial_value: "0" }
+  - { id: look_press_y, type: int, initial_value: "0" }
 
 script:
   # --- The Link ------------------------------------------------------------------
@@ -304,21 +317,29 @@ script:
                                       ? start.substr(11, 5) + " – " + end.substr(11, 5)
                                       : std::string();
             id(st_skip_break) = root["skip_break_allowed"] | false;
-            id(st_task_ids).clear();
-            id(st_task_titles).clear();
-            for (JsonObject task : root["tasks"].as<JsonArray>()) {
-              if (id(st_task_ids).size() >= 5) break;
-              id(st_task_ids).push_back(std::string(task["id"] | ""));
-              id(st_task_titles).push_back(std::string(task["title"] | ""));
+            // The Bridge sends the agenda and Tasks only when idle. A focus or Break State keeps
+            // the last ones, so looking away from the timer still shows them.
+            bool timer_mode = id(st_mode) == "focus" || id(st_mode) == "break";
+            JsonArray tasks = root["tasks"].as<JsonArray>();
+            JsonArray agenda = root["agenda"].as<JsonArray>();
+            id(next_min) = -1;
+            id(next_title) = "";
+            if (!(timer_mode && tasks.size() == 0)) {
+              id(st_task_ids).clear();
+              id(st_task_titles).clear();
+              for (JsonObject task : tasks) {
+                if (id(st_task_ids).size() >= 5) break;
+                id(st_task_ids).push_back(std::string(task["id"] | ""));
+                id(st_task_titles).push_back(std::string(task["title"] | ""));
+              }
             }
+            if (timer_mode && agenda.size() == 0) return true;
             id(ag_title).clear();
             id(ag_start).clear();
             id(ag_end).clear();
             id(ag_meeting).clear();
-            id(next_min) = -1;
-            id(next_title) = "";
             int now = heads_down::now_minutes_of_day();
-            for (JsonObject item : root["agenda"].as<JsonArray>()) {
+            for (JsonObject item : agenda) {
               if (id(ag_title).size() >= 5) break;
               int s = heads_down::minutes_of_day(std::string(item["start"] | ""));
               int e = heads_down::minutes_of_day(std::string(item["end"] | ""));
@@ -350,7 +371,11 @@ script:
           then:
             - lambda: |-
                 id(shown_mode) = id(eff_mode);
+                id(looking_away) = false;
                 ESP_LOGI("link", "Showing the %s Page", id(eff_mode).c_str());
+            # A Mode change returns from looking away and closes the stop pop-up.
+            - script.execute: render_look_away
+            - lvgl.widget.hide: stop_confirm
             - if:
                 condition: { lambda: 'return id(eff_mode) == "focus";' }
                 then: [ { lvgl.page.show: page_focus } ]
@@ -665,8 +690,17 @@ script:
             lambda: 'return id(link_status) == "live";'
           then:
             - lvgl.widget.update: { id: btn_pause, opa: COVER }
+            - lvgl.widget.update: { id: lbl_hold_hint, opa: COVER }
+            - lvgl.widget.update: { id: btn_stop_log, opa: COVER }
           else:
             - lvgl.widget.update: { id: btn_pause, opa: 40% }
+            - lvgl.widget.update: { id: lbl_hold_hint, opa: 40% }
+            - lvgl.widget.update: { id: btn_stop_log, opa: 40% }
+      - lvgl.label.update:
+          id: lbl_look_time
+          text: !lambda |-
+            std::string left = heads_down::clock_text(heads_down::seconds_left(id(st_running), id(st_ends_at), id(st_remaining)));
+            return id(st_running) ? left : left + " paused";
       - lvgl.label.update:
           id: lbl_meeting_countdown
           text: !lambda 'return heads_down::clock_text((int) (id(st_meeting_start) - (long long) ::time(nullptr)));'
@@ -788,12 +822,53 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return index < (int) id(st_task_ids).size();'
+            lambda: 'return !id(looking_away) && index < (int) id(st_task_ids).size();'
           then:
             - script.execute:
                 id: send_command
                 name: start_pomodoro
                 task_id: !lambda 'return id(st_task_ids)[index];'
+
+  # --- Looking away ------------------------------------------------------------------
+  # A swipe up from the bottom edge of the focus or Break Page shows the idle Pages; the countdown
+  # keeps running and nothing is sent. The chip, or any Mode change, returns to the timer.
+  - id: look_away
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(looking_away) && (id(eff_mode) == "focus" || id(eff_mode) == "break");'
+          then:
+            - lambda: id(looking_away) = true;
+            - script.execute: render_look_away
+            - lvgl.page.show: page_agenda
+
+  # Back to the timer: forget the shown Mode so the Mode's own Page is shown again.
+  - id: look_back
+    then:
+      - lambda: id(shown_mode) = "";
+      - script.execute: show_mode_page
+
+  # The chip, and Task rows that can't start a Pomodoro while looking away.
+  - id: render_look_away
+    then:
+      - if:
+          condition:
+            lambda: 'return id(looking_away);'
+          then:
+            - lvgl.widget.update:
+                id: look_dot
+                bg_color: !lambda 'return id(eff_mode) == "break" ? lv_color_hex(${break_green}) : lv_color_hex(${focus_red});'
+            - lvgl.label.update:
+                id: lbl_tasks_hint
+                text: "Can't start one while the timer runs"
+            - lvgl.widget.update: { id: [task_row1, task_row2, task_row3, task_row4, task_row5], clickable: false }
+            - lvgl.widget.show: look_chip
+          else:
+            - lvgl.widget.hide: look_chip
+            - lvgl.label.update:
+                id: lbl_tasks_hint
+                text: "Tap one to start a Pomodoro"
+            - lvgl.widget.update: { id: [task_row1, task_row2, task_row3, task_row4, task_row5], clickable: true }
 
 interval:
   - interval: 1s
@@ -831,6 +906,96 @@ lvgl:
           widgets:
             - label: { text: "\U0000E16F", text_font: f_icon_sm, text_color: "${amber}" }
             - label: { id: lbl_link, text: "Bridge offline", text_font: f_small, text_color: "${amber_soft}" }
+      # The countdown chip while looking away; a tap returns to the timer.
+      - button:
+          id: look_chip
+          hidden: true
+          align: BOTTOM_MID
+          y: -10
+          width: SIZE_CONTENT
+          height: 48
+          radius: 24
+          bg_color: ${surface}
+          border_width: 1
+          border_color: ${border}
+          shadow_opa: TRANSP
+          pad_left: 18
+          pad_right: 20
+          pad_top: 0
+          pad_bottom: 0
+          pressed: { bg_color: "${border}" }
+          layout: { type: FLEX, flex_flow: ROW, flex_align_main: CENTER, flex_align_cross: CENTER, flex_align_track: CENTER, pad_column: 12 }
+          widgets:
+            - obj: { id: look_dot, width: 12, height: 12, radius: 6, bg_color: "${focus_red}", border_width: 0, clickable: false }
+            - label: { id: lbl_look_time, text: "18:42", text_font: f_item, text_color: "${ink}" }
+            - label: { text: "Back to timer", text_font: f_small, text_color: "${quiet}" }
+          on_click:
+            - script.execute: look_back
+      # Stopping a Pomodoro early: opened by holding Pause, closed by either button or a Mode change.
+      # The dimmed backdrop takes every tap, so nothing behind it can be pressed.
+      - obj:
+          id: stop_confirm
+          hidden: true
+          x: 0
+          y: 0
+          width: 1024
+          height: 600
+          radius: 0
+          bg_color: 0x000000
+          bg_opa: 70%
+          border_width: 0
+          pad_all: 0
+          scrollable: false
+          widgets:
+            - obj:
+                align: CENTER
+                width: 640
+                height: 320
+                radius: 24
+                bg_color: ${surface}
+                border_width: 1
+                border_color: ${border}
+                pad_all: 0
+                scrollable: false
+                widgets:
+                  - label: { x: 40, y: 36, text: "Stop this Pomodoro?", text_font: f_h44, text_color: "${ink}" }
+                  - label:
+                      id: lbl_stop_detail
+                      x: 40
+                      y: 104
+                      width: 560
+                      long_mode: WRAP
+                      text: "The time worked so far is logged on the Task."
+                      text_font: f_body
+                      text_color: ${ink_soft}
+                  - button:
+                      id: btn_stop_keep
+                      x: 40
+                      y: 208
+                      width: 270
+                      height: 76
+                      radius: 18
+                      bg_color: ${ink}
+                      border_width: 0
+                      shadow_opa: TRANSP
+                      widgets:
+                        - label: { align: CENTER, text: "Keep going", text_font: f_button, text_color: "${bg}" }
+                      on_click:
+                        - lvgl.widget.hide: stop_confirm
+                  - button:
+                      id: btn_stop_log
+                      x: 330
+                      y: 208
+                      width: 270
+                      height: 76
+                      styles: st_ghost_button
+                      radius: 18
+                      border_color: ${focus_red}
+                      widgets:
+                        - label: { align: CENTER, text: "Stop and log", text_font: f_button, text_color: "${focus_red}" }
+                      on_click:
+                        - lvgl.widget.hide: stop_confirm
+                        - script.execute: { id: send_command, name: stop_pomodoro, task_id: "" }
   style_definitions:
     - id: st_page
       bg_color: ${bg}
@@ -942,7 +1107,8 @@ lvgl:
             widgets:
               - label: { id: lbl_pause_icon, text: "\U0000E034", text_font: f_icon, text_color: "${ink}" }
               - label: { id: lbl_pause, text: "Pause", text_font: f_button, text_color: "${ink}" }
-            on_click:
+            # A short click, so letting go after holding to stop doesn't also pause.
+            on_short_click:
               - if:
                   condition:
                     lambda: 'return id(st_running);'
@@ -950,6 +1116,47 @@ lvgl:
                     - script.execute: { id: send_command, name: pause, task_id: "" }
                   else:
                     - script.execute: { id: send_command, name: resume, task_id: "" }
+            # Held for about a second (see on_boot): ask before stopping. Like Pause, only while live.
+            on_long_press:
+              - lambda: lv_indev_wait_release(lv_indev_active());
+              - if:
+                  condition:
+                    lambda: 'return id(link_status) == "live" && id(st_has_timer) && id(st_kind) == "pomodoro";'
+                  then:
+                    - lvgl.label.update:
+                        id: lbl_stop_detail
+                        text: !lambda |-
+                          return id(st_task_title).empty() ? std::string("The time worked so far is logged on the Task.")
+                                                           : "The time worked so far is logged on " + id(st_task_title) + ".";
+                    - lvgl.widget.show: stop_confirm
+        - label:
+            id: lbl_hold_hint
+            x: 560
+            y: 528
+            width: 408
+            text_align: CENTER
+            text: "Hold to stop"
+            text_font: f_small
+            text_color: ${quiet}
+        # The bottom edge: swipe up from here to look away. A short strip, so it never takes the
+        # idle Pages' sideways swipes, with a handle as the hint.
+        - obj:
+            id: look_zone_focus
+            align: BOTTOM_MID
+            width: 1024
+            height: 40
+            styles: st_panel
+            scrollable: false
+            widgets:
+              - obj: { align: CENTER, width: 120, height: 6, radius: 3, bg_color: "${border_dim}", border_width: 0, clickable: false }
+            on_press:
+              - lambda: 'lv_point_t p; lv_indev_get_point(lv_indev_active(), &p); id(look_press_x) = p.x; id(look_press_y) = p.y;'
+            on_release:
+              - if:
+                  condition:
+                    lambda: 'lv_point_t p; lv_indev_get_point(lv_indev_active(), &p); return heads_down::is_swipe_up(id(look_press_x), id(look_press_y), p.x, p.y);'
+                  then:
+                    - script.execute: look_away
 
     # ================================================================ 2 Break
     - id: page_break
@@ -1035,6 +1242,24 @@ lvgl:
             widgets:
               - label: { text: "\U0000E01F", text_font: f_icon, text_color: "${ink_soft}" }
               - label: { text: "Skip break", text_font: f_button, text_color: "${ink_soft}" }
+        # Swipe up from the bottom edge to look away (see page_focus).
+        - obj:
+            id: look_zone_break
+            align: BOTTOM_MID
+            width: 1024
+            height: 40
+            styles: st_panel
+            scrollable: false
+            widgets:
+              - obj: { align: CENTER, width: 120, height: 6, radius: 3, bg_color: "${border_dim}", border_width: 0, clickable: false }
+            on_press:
+              - lambda: 'lv_point_t p; lv_indev_get_point(lv_indev_active(), &p); id(look_press_x) = p.x; id(look_press_y) = p.y;'
+            on_release:
+              - if:
+                  condition:
+                    lambda: 'lv_point_t p; lv_indev_get_point(lv_indev_active(), &p); return heads_down::is_swipe_up(id(look_press_x), id(look_press_y), p.x, p.y);'
+                  then:
+                    - script.execute: look_away
 
     # ================================================================ 3 Agenda
     - id: page_agenda
@@ -1178,7 +1403,7 @@ lvgl:
         - lvgl.page.show: page_agenda
       widgets:
         - label: { x: 48, y: 30, text: "Today's tasks", text_font: f_h32, text_color: "${ink}" }
-        - label: { align: TOP_RIGHT, x: -48, y: 36, text: "Tap one to start a Pomodoro", text_font: f_caption, text_color: "${quiet}" }
+        - label: { id: lbl_tasks_hint, align: TOP_RIGHT, x: -48, y: 36, text: "Tap one to start a Pomodoro", text_font: f_caption, text_color: "${quiet}" }
         - button:
             id: task_row1
             x: 48
