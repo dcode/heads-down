@@ -345,8 +345,8 @@ class State:
             A paused Pomodoro is `focus` with a paused timer.
         task: The current Task. Required in `focus`; in `after-meeting` it is the Task on offer.
         meeting: The Meeting. Required in `meeting-soon` and `after-meeting`.
-        agenda: Today's agenda for the idle Page.
-        tasks: Startable Tasks for the idle Page.
+        agenda: Today's agenda, sent in every Mode.
+        tasks: Today's startable Tasks, sent in every Mode.
         skip_break_allowed: Whether a `skip_break` Command would be honored. Only ever true in
             `break`; the display shows its Skip break button when it is true.
     """

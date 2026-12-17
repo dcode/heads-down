@@ -252,10 +252,17 @@ for a missing or wrong signature.
   swipes. A chip on the top layer shows the countdown, updated every second, and returns to the
   timer when tapped. Any Mode change returns to its Page by itself, since the Page is chosen only
   on a Mode change. Task rows are made unclickable while looking away.
-- **A focus or Break State keeps the last agenda and Tasks.** The Bridge sends `agenda` and
-  `tasks` only in `idle`, so the board keeps the ones from the last State that had them when a
-  focus or Break State comes with none; looking away then shows them. The Break Page's "Up next"
-  still reads only the State's own agenda.
+- **Today's agenda and Tasks in every State.** The Bridge and the fake Bridge put `agenda` and
+  `tasks` in every State they publish, not only in `idle`, so looking away from a timer shows the
+  real day on the board and in the desktop app alike. Fixing it at the source beats each display
+  remembering the last idle lists: the desktop app renders only the current State, a display that
+  starts mid-Pomodoro has never seen an idle State, and the lists stay current (a Task added
+  during a Pomodoro shows up). The Bridge therefore reads the vault agenda and queries TaskNotes
+  for every State, as it already did when idle. It is additive to contract v1. The board still
+  keeps the last lists when a focus or Break State comes with empty ones, which only matters with
+  an older Bridge. A side effect: the board's Break Page "Up next" card, which reads the State's
+  own agenda, now shows the next agenda entry with the real Bridge (it was always hidden before).
+  The desktop app's Break card and the Bridge's next Task still come from `task`.
 - **Holding Pause to stop (#31).** A long press on Pause or Resume opens a pop-up on the top
   layer ("Keep going", "Stop and log"); Stop and log sends `stop_pomodoro`. Pause and Resume act
   on a short click, so letting go after the long press does not also pause. LVGL's long-press time

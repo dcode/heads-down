@@ -157,7 +157,7 @@ async def test_a_completed_pomodoro_leads_to_a_break_with_ends_at_and_the_next_t
     assert state.timer.ends_at == clock.now() + timedelta(seconds=BREAK_S)
     assert state.task is not None
     assert state.task.id == NEXT
-    assert state.tasks == ()
+    assert [t.id for t in state.tasks] == [TASK, NEXT]
     assert state.skip_break_allowed is False
     task.cancel()
 

@@ -56,8 +56,8 @@ wire.
 | `timer` | Timer or null | See below |
 | `task` | `{id, title}` or null | `id` is the TaskNotes task path |
 | `meeting` | `{title, start, end}` or null | Local `YYYY-MM-DDTHH:MM`; `end` is always present (the Bridge fills in its default) |
-| `agenda` | list | `{kind: meeting or timeblock, title, start, end}`, `HH:MM` |
-| `tasks` | list of `{id, title}` | Startable Tasks for the idle Page |
+| `agenda` | list | Today's agenda, in every Mode: `{kind: meeting or timeblock, title, start, end}`, `HH:MM` |
+| `tasks` | list of `{id, title}` | Today's startable Tasks, in every Mode |
 | `skip_break_allowed` | boolean, optional | True only in `break`, when the Bridge would honor `skip_break`; absent means false |
 
 **Timer** is `{kind, status, duration_s, ends_at, remaining_s}`:
@@ -228,6 +228,11 @@ derived from that State: `ends_at - duration_s` for a running timer,
   Pomodoro is still the user's one thing. A Meeting that begins while a Pomodoro runs shows
   `meeting-soon` with the live timer carried along; a tap sends `pause`, after which the timer is
   `paused` in the same Mode.
+- **`agenda` and `tasks` in every Mode.** The Bridge sends today's agenda and Tasks in every
+  State, not only in `idle`, so a display looking away from a focus or Break timer can show the
+  idle Pages. This is additive, so `v` stays 1. A display should still cope with empty lists
+  outside `idle` (an older Bridge sends them only there), for instance by keeping the last ones it
+  had. The next Task in a Break is `task`, not the first entry of `tasks`.
 - **`after-meeting` has a dismiss Command.** The Bridge stops the paused Session when the Meeting
   ends, so the user may not want to resume that Task. Without `dismiss` the only exit would be to
   start something, which is wrong when the user is done working. Starting a Pomodoro on the offered
